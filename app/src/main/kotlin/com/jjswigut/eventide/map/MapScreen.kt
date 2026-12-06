@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -33,6 +34,7 @@ import com.jjswigut.eventide.map.MapAction.Initialize
 import com.jjswigut.eventide.map.MapAction.MapLoaded
 import com.jjswigut.eventide.map.MapAction.NavigateToNearestStation
 import com.jjswigut.eventide.map.MapAction.OpenFavorite
+import com.jjswigut.eventide.map.MapAction.SetAnalyticsEnabled
 import com.jjswigut.eventide.map.MapAction.SetHomeStation
 import com.jjswigut.eventide.map.MapAction.SetTempUnit
 import com.jjswigut.eventide.map.MapAction.SetTideAlertFilter
@@ -190,16 +192,27 @@ fun MapScreen(
         )
 
         viewState.listOfTideDays?.let { tideDays ->
-            StationInfoRow(
-                modifier = Modifier.align(Alignment.Center),
-                list = tideDays,
-                marineConditions = viewState.marineConditions,
-                isMarineConditionsLoading = viewState.isMarineConditionsLoading,
-                station = viewState.selectedStation,
-                isFavorite = viewState.isSelectedStationFavorite,
-                settings = viewState.settings,
-                actionHandler = viewModel::handleAction,
-            )
+            val presentationId = viewState.stationDetailPresentationId
+            key(presentationId) {
+                StationInfoRow(
+                    modifier = Modifier.align(Alignment.Center),
+                    list = tideDays,
+                    marineConditions = viewState.marineConditions,
+                    isMarineConditionsLoading = viewState.isMarineConditionsLoading,
+                    station = viewState.selectedStation,
+                    isFavorite = viewState.isSelectedStationFavorite,
+                    settings = viewState.settings,
+                    actionHandler = viewModel::handleAction,
+                    onMarineConditionsVisible = if (
+                        presentationId != null && !viewState.marineConditionsViewed &&
+                        !viewState.showFavorites && !viewState.showSettings
+                    ) {
+                        { viewModel.onMarineConditionsVisible(presentationId) }
+                    } else {
+                        null
+                    },
+                )
+            }
         }
 
         MenuButton(
@@ -296,6 +309,9 @@ fun MapScreen(
                 },
                 onTimeFormatSelected = {
                     viewModel.handleAction(SetTimeFormat(it))
+                },
+                onAnalyticsEnabledChanged = {
+                    viewModel.handleAction(SetAnalyticsEnabled(it))
                 },
                 onClearHomeStation = {
                     viewModel.handleAction(ClearHomeStation)

@@ -10,6 +10,7 @@ spotless = "7.0.0.BETA4"
 kotlinImmutableCollections = "0.3.8"
 
 googleServicesPlugin = "4.4.2"
+firebaseBom = "34.19.0"
 
 koin = "4.0.1"
 ktor = "3.3.1"
@@ -36,6 +37,8 @@ workManager = "2.11.2"
 dataStore = "1.2.1"
 
 [libraries]
+firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
+firebase-analytics = { module = "com.google.firebase:firebase-analytics" }
 compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
 androidx-composeUi = { group = "androidx.compose.ui", name = "ui" }
 androidx-composeUiTooling = { group = "androidx.compose.ui", name = "ui-tooling" }

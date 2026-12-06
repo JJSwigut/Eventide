@@ -3,6 +3,8 @@ package com.jjswigut.eventide.map
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.maps.model.LatLngBounds
 import com.jjswigut.eventide.alerts.TideAlertScheduler
+import com.jjswigut.eventide.analytics.AppEvent
+import com.jjswigut.eventide.analytics.EventideAnalytics
 import com.jjswigut.eventide.data.models.MarineConditions
 import com.jjswigut.eventide.data.models.MarineObservation
 import com.jjswigut.eventide.data.models.Station
@@ -162,7 +164,68 @@ class MapViewModelTest {
         assertFalse(state.menuState.expanded)
     }
 
-    private fun viewModel(repository: FakeNoaaRepository): MapViewModel {
+    @Test
+    fun `marine analytics needs available visible data and counts once per presentation`() = runTest(testDispatcher) {
+        val repository = FakeNoaaRepository()
+        val events = mutableListOf<AppEvent>()
+        val viewModel = viewModel(repository, events)
+
+        viewModel.handleAction(MapAction.GetTidesForStation("A"))
+        advanceUntilIdle()
+        val firstPresentation = checkNotNull(viewModel.viewState.value.stationDetailPresentationId)
+        viewModel.onMarineConditionsVisible(firstPresentation)
+        assertEquals(listOf(AppEvent.StationOpened), events)
+
+        repository.completeMarine("A", Either.success(marine("A marine")))
+        advanceUntilIdle()
+        assertEquals(listOf(AppEvent.StationOpened), events)
+        viewModel.onMarineConditionsVisible(firstPresentation)
+        viewModel.onMarineConditionsVisible(firstPresentation)
+
+        viewModel.handleAction(MapAction.CloseTides)
+        advanceUntilIdle()
+        viewModel.handleAction(MapAction.GetTidesForStation("A"))
+        advanceUntilIdle()
+        val secondPresentation = checkNotNull(viewModel.viewState.value.stationDetailPresentationId)
+        viewModel.onMarineConditionsVisible(firstPresentation)
+        assertEquals(
+            listOf(AppEvent.StationOpened, AppEvent.MarineConditionsViewed, AppEvent.StationOpened),
+            events,
+        )
+        viewModel.onMarineConditionsVisible(secondPresentation)
+        assertEquals(2, events.count { it == AppEvent.MarineConditionsViewed })
+    }
+
+    @Test
+    fun `analytics records overlay enables and only the first alert save`() = runTest(testDispatcher) {
+        val events = mutableListOf<AppEvent>()
+        val viewModel = viewModel(FakeNoaaRepository(), events)
+
+        listOf(
+            MapAction.ToggleRadarOverlay,
+            MapAction.ToggleWeatherOverlay,
+            MapAction.ToggleSatelliteOverlay,
+            MapAction.ToggleTideAlert("A"),
+            MapAction.SetTideAlertLeadTime("A", 60),
+            MapAction.SetTideAlertFilter("A", TideAlertFilter.High),
+            MapAction.ToggleTideAlert("A"),
+            MapAction.ToggleTideAlert("A"),
+        ).onEach {
+            viewModel.handleAction(it)
+            advanceUntilIdle()
+        }
+
+        listOf(MapAction.ToggleRadarOverlay, MapAction.ToggleWeatherOverlay, MapAction.ToggleSatelliteOverlay).forEach {
+            viewModel.handleAction(it)
+            advanceUntilIdle()
+        }
+        assertEquals(
+            listOf(AppEvent.RadarEnabled, AppEvent.WeatherEnabled, AppEvent.CloudsEnabled, AppEvent.TideAlertCreated),
+            events,
+        )
+    }
+
+    private fun viewModel(repository: FakeNoaaRepository, events: MutableList<AppEvent> = mutableListOf()): MapViewModel {
         return MapViewModel(
             noaaRepository = repository,
             favoritesRepository = FakeFavoritesRepository(),
@@ -171,6 +234,7 @@ class MapViewModelTest {
             settingsRepository = FakeSettingsRepository(),
             dispatcher = TestDispatcherProvider(testDispatcher),
             locationClient = mockk<FusedLocationProviderClient>(relaxed = true),
+            analytics = EventideAnalytics { events.add(it) },
         )
     }
 
@@ -270,20 +334,24 @@ private class FakeFavoritesRepository : FavoritesRepository {
 }
 
 private class FakeTideAlertRepository : TideAlertRepository {
+    private val alerts = mutableMapOf<String, TideAlertPreference>()
+
     override fun getAlertPreferences(): Flow<List<TideAlertPreference>> = flowOf(emptyList())
 
     override fun getEnabledAlertPreferences(): Flow<List<TideAlertPreference>> = flowOf(emptyList())
 
-    override suspend fun getAlertPreference(stationId: String): TideAlertPreference? = null
+    override suspend fun getAlertPreference(stationId: String): TideAlertPreference? = alerts[stationId]
 
     override suspend fun upsertAlertPreference(
         stationId: String,
         leadTimeMinutes: Int,
         tideFilter: TideAlertFilter,
         enabled: Boolean,
-    ) = Unit
+    ): Boolean = alerts.put(stationId, TideAlertPreference(stationId, leadTimeMinutes, tideFilter, enabled)) == null
 
-    override suspend fun deleteAlertPreference(stationId: String) = Unit
+    override suspend fun deleteAlertPreference(stationId: String) {
+        alerts.remove(stationId)
+    }
 }
 
 private class FakeSettingsRepository : SettingsRepository {
@@ -296,4 +364,6 @@ private class FakeSettingsRepository : SettingsRepository {
     override suspend fun setTimeFormat(timeFormat: TimeFormat) = Unit
 
     override suspend fun setHomeStationId(stationId: String?) = Unit
+
+    override suspend fun setAnalyticsEnabled(enabled: Boolean) = Unit
 }

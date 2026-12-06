@@ -36,6 +36,8 @@ android {
 }
 
 dependencies {
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.analytics)
     implementation(libs.bundles.koinDI)
     implementation(libs.bundles.ktorNetworking)
     implementation(libs.bundles.sqlDelight)
