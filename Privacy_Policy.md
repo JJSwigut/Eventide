@@ -1,12 +1,20 @@
 # Privacy Policy
 
-_Last updated: July 9, 2026_
+_Last updated: December 6, 2026_
 
 Eventide is a tide and marine-conditions Android app. This policy describes what the app stores on your device, what it sends to third-party services, and what the developer does not collect.
 
 ## Developer Collection
 
-Eventide does not send personal data to developer-operated servers. The developer does not run an analytics, advertising, account, or telemetry backend for Eventide.
+Eventide does not send personal data to developer-operated servers. The developer uses Google Analytics for Firebase for optional usage measurement and does not run an advertising, account, or telemetry backend for Eventide.
+
+## Optional Usage Analytics
+
+Usage analytics is off by default. You can turn it on or off at any time under **Settings & sources > Usage analytics**. Eventide works the same with analytics off. Turning it off stops collection on that device; it does not delete data already sent to Google.
+
+When enabled, Eventide uses Google Analytics for Firebase to understand use of station details, marine conditions, map overlays, and tide alerts. Eventide sends only which of these actions occurred and, for an enabled overlay, whether it was radar, weather, or clouds. The custom events do not contain station names or IDs, device or station coordinates, IP addresses, account IDs, or other user-entered information. Eventide does not provide your device or selected station location to Firebase Analytics.
+
+Google's SDK can collect an app-instance identifier, device and app information, and automatic usage signals such as sessions and app engagement. Eventide disables automatic screen reporting, Android Advertising ID collection, and consent for advertising storage, advertising user data, and ad personalization. Google Analytics may infer approximate geography, such as country or region, from the network IP address of an analytics request, even when granular location and device data collection is disabled. This is separate from the location permission used by the map. See [Google's explanation of how it uses data from apps that use its services](https://policies.google.com/technologies/partner-sites).
 
 ## Local App Storage
 

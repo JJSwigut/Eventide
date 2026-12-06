@@ -40,14 +40,17 @@ class TideAlertRepositoryImpl(
         leadTimeMinutes: Int,
         tideFilter: TideAlertFilter,
         enabled: Boolean,
-    ) {
-        stationsDb.tidealertsQueries.upsertAlertPreference(
+    ): Boolean = stationsDb.transactionWithResult {
+        val queries = stationsDb.tidealertsQueries
+        val isNew = queries.selectAlertPreferenceByStationId(stationId).executeAsOneOrNull() == null
+        queries.upsertAlertPreference(
             station_id = stationId,
             lead_time_minutes = leadTimeMinutes.toLong(),
             tide_filter = tideFilter.storageValue,
             enabled = if (enabled) 1L else 0L,
             updated_at = System.currentTimeMillis(),
         )
+        isNew
     }
 
     override suspend fun deleteAlertPreference(stationId: String) {
