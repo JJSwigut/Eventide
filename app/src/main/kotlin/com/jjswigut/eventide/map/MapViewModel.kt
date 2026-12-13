@@ -32,9 +32,9 @@ import com.jjswigut.eventide.map.MapAction.MapLoaded
 import com.jjswigut.eventide.map.MapAction.MenuClicked
 import com.jjswigut.eventide.map.MapAction.NavigateToNearestStation
 import com.jjswigut.eventide.map.MapAction.OpenFavorite
-import com.jjswigut.eventide.map.MapAction.OpenStation
 import com.jjswigut.eventide.map.MapAction.OpenFavorites
 import com.jjswigut.eventide.map.MapAction.OpenSettings
+import com.jjswigut.eventide.map.MapAction.OpenStation
 import com.jjswigut.eventide.map.MapAction.SetHomeStation
 import com.jjswigut.eventide.map.MapAction.SetTempUnit
 import com.jjswigut.eventide.map.MapAction.SetTideAlertFilter
@@ -722,7 +722,7 @@ class MapViewModel(
         updateViewState {
             copy(showEmptyState = false, showFavorites = false, showSettings = false)
         }
-        animateCameraPosition(target = station.latLng, zoom = 13f)
+        if (viewState.value.isMapLoaded) animateCameraPosition(target = station.latLng, zoom = 13f)
         getTidesForStation(station.id)
     }
 

@@ -1,0 +1,268 @@
+package com.jjswigut.eventide.map.components
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.jjswigut.eventide.R
+import com.jjswigut.eventide.data.models.Station
+import com.jjswigut.eventide.map.MapAction
+import com.jjswigut.eventide.map.MapViewState
+import com.jjswigut.eventide.map.searchStations
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private val DeepTeal = Color(0xFF062D33)
+private val Mint = Color(0xFF70E6CE)
+private val SoftWhite = Color(0xFFF7FFFD)
+
+@Composable
+fun MapNavigation(state: MapViewState, onAction: (MapAction) -> Unit) {
+    var searching by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var layersExpanded by remember { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+
+    LaunchedEffect(searching) {
+        if (searching) focusRequester.requestFocus()
+    }
+
+    BackHandler(searching || layersExpanded) {
+        if (searching) {
+            searching = false
+            query = ""
+            keyboard?.hide()
+            focusManager.clearFocus()
+        } else {
+            layersExpanded = false
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = topInset + 12.dp)
+                .imePadding(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .background(DeepTeal, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (searching) {
+                    Icon(painterResource(R.drawable.search_icon), null, tint = Mint, modifier = Modifier.size(48.dp).padding(13.dp))
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) Text("Find a station", color = SoftWhite.copy(alpha = .62f), fontSize = 15.sp)
+                        BasicTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                            singleLine = true,
+                            cursorBrush = SolidColor(Mint),
+                            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Words,
+                                imeAction = ImeAction.Search,
+                            ),
+                            textStyle = TextStyle(color = SoftWhite, fontSize = 15.sp),
+                        )
+                    }
+                    ActionIcon(R.drawable.close_icon, "Close search", Modifier.size(48.dp)) {
+                        searching = false
+                        query = ""
+                        keyboard?.hide()
+                        focusManager.clearFocus()
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clickable {
+                                searching = true
+                                layersExpanded = false
+                            }
+                            .padding(start = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(painterResource(R.drawable.search_icon), null, tint = Mint, modifier = Modifier.size(21.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Text("Find a station", color = SoftWhite.copy(alpha = .78f), fontSize = 15.sp)
+                    }
+                    ActionIcon(R.drawable.star_outline, "Favorites", Modifier.size(48.dp)) {
+                        onAction(MapAction.OpenFavorites)
+                    }
+                    ActionIcon(R.drawable.settings_icon, "Settings", Modifier.size(48.dp)) {
+                        onAction(MapAction.OpenSettings)
+                    }
+                }
+            }
+
+            if (searching) {
+                val results by produceState(emptyList<Station>(), state.stationDirectory, query) {
+                    value = emptyList()
+                    val input = query
+                    value = withContext(Dispatchers.Default) { searchStations(state.stationDirectory, input) }
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .background(DeepTeal, RoundedCornerShape(14.dp))
+                        .padding(vertical = 8.dp),
+                ) {
+                    when {
+                        state.directoryLoading -> Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = Mint, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                        }
+                        query.isBlank() -> Text("Search by station, state, or ID", color = SoftWhite.copy(alpha = .72f), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+                        state.stationDirectory.isEmpty() -> Text("Station directory unavailable", color = SoftWhite, modifier = Modifier.padding(16.dp))
+                        results.isEmpty() -> Text("No stations found", color = SoftWhite.copy(alpha = .72f), fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
+                        else -> LazyColumn(modifier = Modifier.height((results.size.coerceAtMost(5) * 64).dp)) {
+                            items(results, key = { it.id }) { station ->
+                                StationResult(station) {
+                                    keyboard?.hide()
+                                    focusManager.clearFocus()
+                                    searching = false
+                                    query = ""
+                                    onAction(MapAction.OpenStation(station.id))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!searching) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 16.dp, bottom = 16.dp),
+                horizontalAlignment = Alignment.End,
+            ) {
+                if (layersExpanded) {
+                    Column(
+                        modifier = Modifier
+                            .padding(bottom = 10.dp)
+                            .background(DeepTeal, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        LayerToggle("Radar", state.isRadarOverlayEnabled) { onAction(MapAction.ToggleRadarOverlay) }
+                        LayerToggle("Sky cover forecast", state.isWeatherOverlayEnabled) { onAction(MapAction.ToggleWeatherOverlay) }
+                        LayerToggle("Satellite clouds", state.isSatelliteOverlayEnabled) { onAction(MapAction.ToggleSatelliteOverlay) }
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .height(52.dp)
+                        .background(DeepTeal, RoundedCornerShape(16.dp))
+                        .clickable { layersExpanded = !layersExpanded }
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(painterResource(R.drawable.layers_icon), "Map layers", tint = Mint, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Layers", color = SoftWhite, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    val activeCount = listOf(state.isRadarOverlayEnabled, state.isWeatherOverlayEnabled, state.isSatelliteOverlayEnabled).count { it }
+                    if (activeCount > 0) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(activeCount.toString(), color = DeepTeal, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.background(Mint, RoundedCornerShape(10.dp)).padding(horizontal = 7.dp, vertical = 2.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionIcon(resource: Int, description: String, modifier: Modifier, onClick: () -> Unit = {}) {
+    Box(
+        modifier = modifier.clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(painterResource(resource), description, tint = Mint, modifier = Modifier.size(21.dp))
+    }
+}
+
+@Composable
+private fun StationResult(station: Station, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(onClick = onClick).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            Text(station.name, color = SoftWhite, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+            Text(station.state, color = SoftWhite.copy(alpha = .68f), fontSize = 12.sp, maxLines = 1)
+        }
+        Text(station.id, color = Mint, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun LayerToggle(label: String, checked: Boolean, onCheckedChange: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = SoftWhite, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = { onCheckedChange() })
+    }
+}

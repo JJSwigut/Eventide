@@ -21,8 +21,9 @@ internal fun searchStations(stations: List<Station>, query: String): List<Statio
 }
 
 private fun normalize(value: String): String = Normalizer.normalize(value, Normalizer.Form.NFD)
-    .replace(Regex("\\p{Mn}+"), "")
+    .replace(accents, "")
     .lowercase(Locale.ROOT)
     .trim()
 
 private const val MAX_RESULTS = 40
+private val accents = Regex("\\p{Mn}+")

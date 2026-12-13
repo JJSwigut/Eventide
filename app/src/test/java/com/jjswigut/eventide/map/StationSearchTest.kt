@@ -25,7 +25,7 @@ class StationSearchTest {
             station("1", "Harbor Inner", "X"),
             station("2", "Harbor", "X"),
             station("3", "Outer Harbor", "X"),
-        ) + (4..50).map { station("$it", "Harbor $it", "X") }
+        ) + (4..50).map { station("$it", "Outer Harbor $it", "X") }
 
         val results = searchStations(stations, "harbor")
         assertEquals(40, results.size)
