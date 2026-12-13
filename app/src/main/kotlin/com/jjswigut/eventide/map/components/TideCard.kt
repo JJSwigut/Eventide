@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -54,6 +55,7 @@ fun TideCard(
     day: TideDay,
     settings: AppSettings,
     followingDay: TideDay?,
+    onCompare: (() -> Unit)? = null,
     instant: Instant,
     snapshot: @Composable () -> Unit,
 ) {
@@ -74,7 +76,7 @@ fun TideCard(
             settings = settings,
         )
         snapshot()
-        TidesSection(day = day, settings = settings, now = now)
+        TidesSection(day = day, settings = settings, now = now, onCompare = onCompare)
         WeatherSection(day = day, settings = settings)
         day.sunMoonData?.let { SunMoonRow(it, settings) }
     }
@@ -116,7 +118,7 @@ private fun NextTideSection(
 }
 
 @Composable
-private fun TidesSection(day: TideDay, settings: AppSettings, now: LocalDateTime?) {
+private fun TidesSection(day: TideDay, settings: AppSettings, now: LocalDateTime?, onCompare: (() -> Unit)?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -124,7 +126,15 @@ private fun TidesSection(day: TideDay, settings: AppSettings, now: LocalDateTime
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        SectionHeading("Tides")
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            SectionHeading("Tides")
+            Spacer(Modifier.weight(1f))
+            if (onCompare != null) {
+                TextButton(onClick = onCompare) {
+                    Text("Compare days", color = Mint, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
         when {
             day.isTidesLoading -> ShimmerLoading(Modifier.fillMaxWidth())
             day.tides.isEmpty() -> BodyText(text = "Tides unavailable", color = Muted)

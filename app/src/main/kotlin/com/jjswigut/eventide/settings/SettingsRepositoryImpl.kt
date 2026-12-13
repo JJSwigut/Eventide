@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.jjswigut.eventide.widget.HomeTideWidget
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -16,6 +17,7 @@ class SettingsRepositoryImpl(
     context: Context,
 ) : SettingsRepository {
     private val dataStore = context.applicationContext.settingsDataStore
+    private val appContext = context.applicationContext
 
     override val settings: Flow<AppSettings> = dataStore.data
         .catch { exception ->
@@ -38,6 +40,7 @@ class SettingsRepositoryImpl(
         dataStore.edit { preferences ->
             preferences[TIDE_UNIT_KEY] = tideUnit.storageValue
         }
+        HomeTideWidget.refresh(appContext)
     }
 
     override suspend fun setTempUnit(tempUnit: TempUnit) {
@@ -50,6 +53,7 @@ class SettingsRepositoryImpl(
         dataStore.edit { preferences ->
             preferences[TIME_FORMAT_KEY] = timeFormat.storageValue
         }
+        HomeTideWidget.refresh(appContext)
     }
 
     override suspend fun setHomeStationId(stationId: String?) {
@@ -60,6 +64,7 @@ class SettingsRepositoryImpl(
                 preferences[HOME_STATION_ID_KEY] = stationId
             }
         }
+        HomeTideWidget.refresh(appContext)
     }
 
     companion object {

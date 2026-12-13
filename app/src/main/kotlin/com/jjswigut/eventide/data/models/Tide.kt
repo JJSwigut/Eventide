@@ -2,6 +2,7 @@ package com.jjswigut.eventide.data.models
 
 import androidx.annotation.DrawableRes
 import com.jjswigut.eventide.R
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -23,6 +24,7 @@ data class TideDay(
     val isWeatherLoading: Boolean = false,
     val isTidesLoading: Boolean = false,
     val tideSource: String = "NOAA CO-OPS tide prediction",
+    val cachedAt: Instant? = null,
 )
 
 data class SunMoonData(

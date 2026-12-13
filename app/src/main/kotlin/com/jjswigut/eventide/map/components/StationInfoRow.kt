@@ -111,6 +111,16 @@ fun StationInfoRow(
     val density = LocalDensity.current
     val detailScrollState = rememberScrollState()
     var selectedDayIndex by remember(station?.id) { mutableStateOf(0) }
+    var planning by remember(station?.id) { mutableStateOf(false) }
+    if (planning && list.isNotEmpty()) {
+        TripPlanner(
+            days = list,
+            initialDay = selectedDayIndex,
+            settings = settings,
+            onSelectDay = { selectedDayIndex = it },
+            onDismiss = { planning = false },
+        )
+    }
     var horizontalDrag by remember { mutableStateOf(0f) }
     val activeDayIndex = selectedDayIndex.coerceIn(0, list.lastIndex.coerceAtLeast(0))
 
@@ -160,7 +170,17 @@ fun StationInfoRow(
         ) {
             val selectedDay = list.getOrNull(activeDayIndex)
             ActiveWarnings(marineConditions)
-            DaySelector(list, activeDayIndex) { selectedDayIndex = it }
+            selectedDay?.cachedAt?.let { saved ->
+                Text(
+                    text = "Saved tide predictions · ${saved.shortUtcLabel()} UTC",
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    color = Color(0xFFFFD166),
+                    fontSize = 14.sp,
+                )
+            }
+            if (list.size > 1) {
+                DaySelector(list, activeDayIndex) { selectedDayIndex = it }
+            }
             selectedDay?.let { day ->
                 val progress = rememberEventideEntranceProgress(activeDayIndex)
                 Box(
@@ -189,6 +209,7 @@ fun StationInfoRow(
                         modifier = Modifier.fillMaxWidth(),
                         day = day,
                         followingDay = list.getOrNull(activeDayIndex + 1),
+                        onCompare = if (list.size > 1 && !day.isTidesLoading) ({ planning = true }) else null,
                         instant = instant,
                         snapshot = { CurrentBuoySnapshot(marineConditions?.buoy, instant) },
                         settings = settings,
