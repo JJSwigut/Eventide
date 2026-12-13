@@ -155,11 +155,12 @@ fun MapNavigation(state: MapViewState, onAction: (MapAction) -> Unit) {
             }
 
             if (searching) {
-                val results by produceState(emptyList<Station>(), state.stationDirectory, query) {
-                    value = emptyList()
-                    val input = query
+                val input = query
+                val results by produceState<List<Station>?>(null, state.stationDirectory, input) {
+                    value = null
                     value = withContext(Dispatchers.Default) { searchStations(state.stationDirectory, input) }
                 }
+                val matches = results
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -168,14 +169,14 @@ fun MapNavigation(state: MapViewState, onAction: (MapAction) -> Unit) {
                         .padding(vertical = 8.dp),
                 ) {
                     when {
-                        state.directoryLoading -> Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                        state.directoryLoading || matches == null -> Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(color = Mint, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                         }
                         query.isBlank() -> Text("Search by station, state, or ID", color = SoftWhite.copy(alpha = .72f), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
                         state.stationDirectory.isEmpty() -> Text("Station directory unavailable", color = SoftWhite, modifier = Modifier.padding(16.dp))
-                        results.isEmpty() -> Text("No stations found", color = SoftWhite.copy(alpha = .72f), fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
-                        else -> LazyColumn(modifier = Modifier.height((results.size.coerceAtMost(5) * 64).dp)) {
-                            items(results, key = { it.id }) { station ->
+                        matches.isEmpty() -> Text("No stations found", color = SoftWhite.copy(alpha = .72f), fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
+                        else -> LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+                            items(matches, key = { it.id }) { station ->
                                 StationResult(station) {
                                     keyboard?.hide()
                                     focusManager.clearFocus()
@@ -245,14 +246,13 @@ private fun ActionIcon(resource: Int, description: String, modifier: Modifier, o
 @Composable
 private fun StationResult(station: Station, onClick: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(onClick = onClick).padding(horizontal = 16.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-            Text(station.name, color = SoftWhite, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-            Text(station.state, color = SoftWhite.copy(alpha = .68f), fontSize = 12.sp, maxLines = 1)
+            Text(station.name, color = SoftWhite, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(listOf(station.state, station.id).filter { it.isNotBlank() }.joinToString(" · "), color = Mint, fontSize = 12.sp)
         }
-        Text(station.id, color = Mint, fontSize = 12.sp)
     }
 }
 
