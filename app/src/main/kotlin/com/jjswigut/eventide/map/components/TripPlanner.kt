@@ -10,8 +10,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
@@ -63,14 +63,14 @@ internal fun TripPlanner(
 ) {
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = PlannerOcean,
             shape = RoundedCornerShape(0.dp),
         ) {
-            Column(modifier = Modifier.fillMaxSize().navigationBarsPadding().padding(top = 12.dp, bottom = 28.dp)) {
+            Column(modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(top = 12.dp, bottom = 64.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -96,6 +96,16 @@ internal fun TripPlanner(
                     )
                 } else {
                     val pager = rememberPagerState(initialPage = initialDay.coerceIn(days.indices)) { days.size }
+                    val selected = pager.settledPage.coerceIn(days.indices)
+                    TextButton(
+                        onClick = {
+                            onSelectDay(selected)
+                            onDismiss()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Select ${plannerDate(days[selected])}", color = PlannerAmber, fontSize = 16.sp)
+                    }
                     HorizontalPager(
                         state = pager,
                         pageSize = PageSize.Fixed(264.dp),
@@ -121,16 +131,6 @@ internal fun TripPlanner(
                                 )
                             }
                         }
-                    }
-                    val selected = pager.settledPage.coerceIn(days.indices)
-                    TextButton(
-                        onClick = {
-                            onSelectDay(selected)
-                            onDismiss()
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Select ${plannerDate(days[selected])}", color = PlannerAmber, fontSize = 16.sp)
                     }
                 }
             }
