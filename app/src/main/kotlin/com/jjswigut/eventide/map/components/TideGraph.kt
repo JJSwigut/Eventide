@@ -27,7 +27,6 @@ import com.jjswigut.eventide.ui.theme.Primary
 import com.jjswigut.eventide.ui.theme.PrimaryDark
 import com.jjswigut.eventide.ui.theme.SecondaryLight
 import java.time.Duration
-import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlin.math.PI
 import kotlin.math.cos
@@ -38,6 +37,7 @@ import kotlin.math.roundToInt
 fun TideGraph(
     tides: List<Tide>,
     settings: AppSettings,
+    now: LocalDateTime?,
     modifier: Modifier = Modifier,
 ) {
     val points = remember(tides, settings) {
@@ -76,7 +76,7 @@ fun TideGraph(
         val reveal = revealProgress.value.coerceIn(0f, 1f)
         val leftPadding = 32.dp.toPx()
         val rightPadding = 12.dp.toPx()
-        val topPadding = 32.dp.toPx()
+        val topPadding = 36.dp.toPx()
         val bottomPadding = 40.dp.toPx()
         val graphWidth = size.width - leftPadding - rightPadding
         val graphHeight = size.height - topPadding - bottomPadding
@@ -171,6 +171,7 @@ fun TideGraph(
                         isHigh = point.tideValue == TideValue.High,
                         graphTop = topPadding,
                         graphBottom = baselineY,
+                        scale = density / 2f,
                     ),
                     color = BackgroundDark.copy(alpha = labelAlpha),
                     textAlign = when (index) {
@@ -182,8 +183,7 @@ fun TideGraph(
             }
         }
 
-        val now = LocalDateTime.now()
-        if (points.first().dateTime.toLocalDate() == LocalDate.now() &&
+        if (now != null &&
             !now.isBefore(minTime) &&
             !now.isAfter(maxTime)
         ) {
@@ -204,7 +204,7 @@ fun TideGraph(
             drawLabel(
                 text = "now",
                 x = nowX,
-                y = max(topPadding + LABEL_TEXT_SIZE, nowY - NOW_LABEL_OFFSET),
+                y = max(topPadding + 12.dp.toPx(), nowY - 10.dp.toPx()),
                 color = BackgroundDark,
                 textAlign = Paint.Align.CENTER,
             )
@@ -241,11 +241,12 @@ internal fun tideLabelFirstBaseline(
     isHigh: Boolean,
     graphTop: Float,
     graphBottom: Float,
+    scale: Float = 1f,
 ): Float {
     return if (isHigh) {
-        graphTop - EXTREME_LABEL_GAP - LABEL_LINE_HEIGHT
+        graphTop - (EXTREME_LABEL_GAP + LABEL_LINE_HEIGHT) * scale
     } else {
-        graphBottom + EXTREME_LABEL_GAP + LABEL_TEXT_SIZE
+        graphBottom + (EXTREME_LABEL_GAP + LABEL_TEXT_SIZE) * scale
     }
 }
 
@@ -278,7 +279,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLabel(
 ) {
     val paint = Paint().apply {
         isAntiAlias = true
-        textSize = LABEL_TEXT_SIZE
+        textSize = 12.dp.toPx()
         this.color = color.toArgb()
         this.textAlign = textAlign
     }
@@ -287,7 +288,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLabel(
         drawContext.canvas.nativeCanvas.drawText(
             line,
             x,
-            y + index * LABEL_LINE_HEIGHT,
+            y + index * 12.dp.toPx(),
             paint,
         )
     }
@@ -321,7 +322,6 @@ private const val EXTREME_RADIUS = 5.5f
 private const val NOW_RADIUS = 6.5f
 private const val NOW_LINE_WIDTH = 2.5f
 private const val EXTREME_LABEL_GAP = 10f
-private const val NOW_LABEL_OFFSET = 20f
 private const val LABEL_TEXT_SIZE = 24f
 private const val LABEL_LINE_HEIGHT = 24f
 private const val LABEL_REVEAL_START = 0.68f

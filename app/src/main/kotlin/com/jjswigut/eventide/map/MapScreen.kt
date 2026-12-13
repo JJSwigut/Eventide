@@ -202,48 +202,50 @@ fun MapScreen(
             )
         }
 
-        MenuButton(
-            expanded = viewState.menuState.expanded,
-            centerButton = viewState.menuState.centerButton,
-            menuButtons = viewState.menuState.outsideButtons,
-            selectedActions = buildSet {
-                if (viewState.isRadarOverlayEnabled) add(ToggleRadarOverlay)
-                if (viewState.isWeatherOverlayEnabled) add(ToggleWeatherOverlay)
-                if (viewState.isSatelliteOverlayEnabled) add(ToggleSatelliteOverlay)
-            },
-            actionHandler = { action ->
-                when (action) {
-                    ToggleRadarOverlay -> {
-                        val toggleMessage = if (viewState.isRadarOverlayEnabled) {
-                            "Radar has been disabled"
-                        } else {
-                            "Radar has been enabled"
+        if (viewState.listOfTideDays == null) {
+            MenuButton(
+                expanded = viewState.menuState.expanded,
+                centerButton = viewState.menuState.centerButton,
+                menuButtons = viewState.menuState.outsideButtons,
+                selectedActions = buildSet {
+                    if (viewState.isRadarOverlayEnabled) add(ToggleRadarOverlay)
+                    if (viewState.isWeatherOverlayEnabled) add(ToggleWeatherOverlay)
+                    if (viewState.isSatelliteOverlayEnabled) add(ToggleSatelliteOverlay)
+                },
+                actionHandler = { action ->
+                    when (action) {
+                        ToggleRadarOverlay -> {
+                            val toggleMessage = if (viewState.isRadarOverlayEnabled) {
+                                "Radar has been disabled"
+                            } else {
+                                "Radar has been enabled"
+                            }
+                            Toast.makeText(context, toggleMessage, Toast.LENGTH_SHORT).show()
                         }
-                        Toast.makeText(context, toggleMessage, Toast.LENGTH_SHORT).show()
-                    }
-                    ToggleWeatherOverlay -> {
-                        val toggleMessage = if (viewState.isWeatherOverlayEnabled) {
-                            "Weather has been disabled"
-                        } else {
-                            "Weather has been enabled"
+                        ToggleWeatherOverlay -> {
+                            val toggleMessage = if (viewState.isWeatherOverlayEnabled) {
+                                "Weather has been disabled"
+                            } else {
+                                "Weather has been enabled"
+                            }
+                            Toast.makeText(context, toggleMessage, Toast.LENGTH_SHORT).show()
                         }
-                        Toast.makeText(context, toggleMessage, Toast.LENGTH_SHORT).show()
-                    }
-                    ToggleSatelliteOverlay -> {
-                        val toggleMessage = if (viewState.isSatelliteOverlayEnabled) {
-                            "Clouds have been disabled"
-                        } else {
-                            "Clouds have been enabled"
+                        ToggleSatelliteOverlay -> {
+                            val toggleMessage = if (viewState.isSatelliteOverlayEnabled) {
+                                "Clouds have been disabled"
+                            } else {
+                                "Clouds have been enabled"
+                            }
+                            Toast.makeText(context, toggleMessage, Toast.LENGTH_SHORT).show()
                         }
-                        Toast.makeText(context, toggleMessage, Toast.LENGTH_SHORT).show()
                     }
-                }
-                viewModel.handleAction(action)
-            },
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(bottom = 40.dp),
-        )
+                    viewModel.handleAction(action)
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(bottom = 40.dp),
+            )
+        }
 
         if (viewState.showFavorites) {
             FavoritesPanel(

@@ -128,6 +128,28 @@ class MapViewModelTest {
     }
 
     @Test
+    fun `first daytime forecast after sunset belongs to tomorrow`() = runTest(testDispatcher) {
+        val repository = FakeNoaaRepository()
+        val viewModel = viewModel(repository)
+        val start = java.time.OffsetDateTime.parse("2026-12-14T06:00:00-08:00")
+        val tomorrow = start.toLocalDate()
+        val forecast = weather("Monday").copy(forecastStart = start)
+        val days = listOf(
+            tideDay("Sunday").copy(dateValue = tomorrow.minusDays(1)),
+            tideDay("Monday").copy(dateValue = tomorrow),
+        )
+        viewModel.handleAction(MapAction.GetTidesForStation("A"))
+        advanceUntilIdle()
+        repository.completeTides("A", Either.success(days))
+        repository.completeWeather("A", Either.success(listOf(forecast)))
+        repository.completeMarine("A", Either.failure(UnknownError()))
+        advanceUntilIdle()
+        val result = requireNotNull(viewModel.viewState.value.listOfTideDays)
+        assertNull(result.first().weather)
+        assertEquals(forecast, result.last().weather)
+    }
+
+    @Test
     fun `weather failure keeps successful tides and clears weather loading`() = runTest(testDispatcher) {
         val repository = FakeNoaaRepository()
         val viewModel = viewModel(repository)

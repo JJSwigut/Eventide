@@ -478,9 +478,11 @@ class MapViewModel(
             return unavailableTideDays(weather)
         }
 
+        // After sunset the first daytime forecast may already be tomorrow's.
+        val forecastsByDate = weather.associateBy { it.forecastStart?.toLocalDate() }
         return tideDays.mapIndexed { index, tideDay ->
             tideDay.copy(
-                weather = weather.getOrNull(index),
+                weather = if (tideDay.dateValue != null) forecastsByDate[tideDay.dateValue] else weather.getOrNull(index),
                 isTidesLoading = false,
                 isWeatherLoading = false,
             )
@@ -492,6 +494,7 @@ class MapViewModel(
             return weather.take(7).map { forecast ->
                 TideDay(
                     date = forecast.date,
+                    dateValue = forecast.forecastStart?.toLocalDate(),
                     tides = emptyList(),
                     weather = forecast,
                     isTidesLoading = false,

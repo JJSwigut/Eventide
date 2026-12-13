@@ -27,8 +27,8 @@ import com.jjswigut.eventide.settings.AppSettings
 import com.jjswigut.eventide.ui.theme.BackgroundDark
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun SmokeStationDetailScreen() {
@@ -69,51 +69,53 @@ private val smokeStation = Station(
     state = "RI",
 )
 
-private val smokeTideDays = listOf(
+private val smokeTideDays = (0L..2L).map { offset ->
+    val date = LocalDate.now().plusDays(offset)
     TideDay(
-        date = "Friday, Jul 10, 2026",
-        dateValue = LocalDate.of(2026, 7, 10),
+        date = date.format(DateTimeFormatter.ofPattern("EEEE, MMM d, yyyy")),
+        dateValue = date,
         tides = listOf(
             Tide(
                 time = "1:14am",
                 tideValue = TideValue.High,
                 height = "3.94ft",
-                dateTime = LocalDateTime.of(2026, 7, 10, 1, 14),
+                dateTime = date.atTime(1, 14),
                 heightFeet = 3.94,
             ),
             Tide(
                 time = "7:38am",
                 tideValue = TideValue.Low,
                 height = "0.28ft",
-                dateTime = LocalDateTime.of(2026, 7, 10, 7, 38),
+                dateTime = date.atTime(7, 38),
                 heightFeet = 0.28,
             ),
+            Tide("1:51pm", TideValue.High, "3.52ft", date.atTime(13, 51), 3.52),
+            Tide("8:03pm", TideValue.Low, "0.41ft", date.atTime(20, 3), 0.41),
         ),
         weather = Weather(
-            date = "Friday",
+            date = date.dayOfWeek.name,
             highTemp = 78,
             lowTemp = 63,
-            conditions = "Sunny",
+            conditions = if (offset == 0L) "Sunny" else "Partly cloudy",
             iconUrl = "https://api.weather.gov/icons/smoke",
             windSpeed = "5 to 10 mph",
-            forecastStart = OffsetDateTime.parse("2026-07-10T06:00:00-04:00"),
-            forecastEnd = OffsetDateTime.parse("2026-07-10T18:00:00-04:00"),
-            forecastIssuedAt = OffsetDateTime.parse("2026-07-09T12:00:00-04:00"),
+            forecastStart = date.atTime(6, 0).atZone(ZoneId.systemDefault()).toOffsetDateTime(),
+            forecastEnd = date.atTime(18, 0).atZone(ZoneId.systemDefault()).toOffsetDateTime(),
         ),
-    ),
-)
+    )
+}
 
 private val smokeMarineConditions = MarineConditions(
     observations = listOf(
         MarineObservation(
             label = "Water",
             value = "64.1°F",
-            observedAt = Instant.parse("2026-07-10T12:00:00Z"),
+            observedAt = Instant.now().minusSeconds(720),
         ),
         MarineObservation(
             label = "Wind",
             value = "SW 8.0kt",
-            observedAt = Instant.parse("2026-07-10T12:00:00Z"),
+            observedAt = Instant.now().minusSeconds(720),
         ),
     ),
     buoy = BuoyConditions(
@@ -123,6 +125,6 @@ private val smokeMarineConditions = MarineConditions(
         wind = "220° 9.7kt gust 13.6kt",
         waveHeight = "3.9ft",
         waterTemperature = "64.6°F",
-        observedAt = Instant.parse("2026-07-10T12:00:00Z"),
+        observedAt = Instant.now().minusSeconds(720),
     ),
 )
