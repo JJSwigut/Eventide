@@ -16,7 +16,9 @@ import com.google.android.gms.maps.model.LatLng
 import com.jjswigut.eventide.data.models.BuoyConditions
 import com.jjswigut.eventide.data.models.MarineConditions
 import com.jjswigut.eventide.data.models.MarineObservation
+import com.jjswigut.eventide.data.models.MoonPhase
 import com.jjswigut.eventide.data.models.Station
+import com.jjswigut.eventide.data.models.SunMoonData
 import com.jjswigut.eventide.data.models.Tide
 import com.jjswigut.eventide.data.models.TideDay
 import com.jjswigut.eventide.data.models.TideValue
@@ -27,6 +29,7 @@ import com.jjswigut.eventide.settings.AppSettings
 import com.jjswigut.eventide.ui.theme.BackgroundDark
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -74,6 +77,7 @@ private val smokeTideDays = (0L..2L).map { offset ->
     TideDay(
         date = date.format(DateTimeFormatter.ofPattern("EEEE, MMM d, yyyy")),
         dateValue = date,
+        sunMoonData = SunMoonData(LocalTime.of(6, 12), LocalTime.of(17, 38), MoonPhase.FirstQuarter, 50),
         tides = listOf(
             Tide(
                 time = "1:14am",
@@ -99,6 +103,7 @@ private val smokeTideDays = (0L..2L).map { offset ->
             conditions = if (offset == 0L) "Sunny" else "Partly cloudy",
             iconUrl = "https://api.weather.gov/icons/smoke",
             windSpeed = "5 to 10 mph",
+            windDirection = if (offset == 0L) "SW" else "NW",
             forecastStart = date.atTime(6, 0).atZone(ZoneId.systemDefault()).toOffsetDateTime(),
             forecastEnd = date.atTime(18, 0).atZone(ZoneId.systemDefault()).toOffsetDateTime(),
         ),

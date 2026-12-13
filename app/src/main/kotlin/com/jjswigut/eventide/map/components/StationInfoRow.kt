@@ -65,6 +65,7 @@ import com.jjswigut.eventide.ui.components.EnhancedBodyText
 import com.jjswigut.eventide.ui.components.EventideMotion
 import com.jjswigut.eventide.ui.components.SectionTitleText
 import com.jjswigut.eventide.ui.components.ShimmerLoading
+import com.jjswigut.eventide.ui.components.rememberEventideEntranceProgress
 import com.jjswigut.eventide.ui.components.rememberEventideMotionEnabled
 import com.jjswigut.eventide.ui.theme.PrimaryLight
 import kotlinx.coroutines.delay
@@ -161,10 +162,15 @@ fun StationInfoRow(
             ActiveWarnings(marineConditions)
             DaySelector(list, activeDayIndex) { selectedDayIndex = it }
             selectedDay?.let { day ->
+                val progress = rememberEventideEntranceProgress(activeDayIndex)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
+                        .graphicsLayer {
+                            alpha = 0.65f + 0.35f * progress
+                            translationY = 8.dp.toPx() * (1f - progress)
+                        }
                         .pointerInput(list.size, activeDayIndex) {
                             detectHorizontalDragGestures(
                                 onHorizontalDrag = { _, amount -> horizontalDrag += amount },

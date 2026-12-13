@@ -80,6 +80,7 @@ class WeatherServiceImpl(
                     conditions = dayPeriod.shortForecast,
                     iconUrl = dayPeriod.icon,
                     windSpeed = dayPeriod.windSpeed,
+                    windDirection = dayPeriod.windDirection,
                     forecastStart = parseOffsetDateTime(dayPeriod.startTime),
                     forecastEnd = parseOffsetDateTime((nightPeriod ?: dayPeriod).endTime),
                     forecastIssuedAt = issuedAt,
