@@ -1,5 +1,6 @@
 package com.jjswigut.eventide.map.components
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -7,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -15,9 +15,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -32,7 +35,9 @@ import com.jjswigut.eventide.settings.displayHeight
 import com.jjswigut.eventide.settings.displayTemperature
 import com.jjswigut.eventide.settings.displayTime
 import com.jjswigut.eventide.ui.components.BodyText
+import com.jjswigut.eventide.ui.components.EventideMotion
 import com.jjswigut.eventide.ui.components.ShimmerLoading
+import com.jjswigut.eventide.ui.components.rememberEventideMotionEnabled
 import java.time.Instant
 import java.time.LocalDateTime
 
@@ -134,7 +139,8 @@ private fun TidesSection(day: TideDay, settings: AppSettings, now: LocalDateTime
                         now = now,
                         tides = day.tides,
                         settings = settings,
-                        modifier = Modifier.fillMaxWidth().height(190.dp),
+                        sunMoonData = day.sunMoonData,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 day.tides.forEach { TideRow(it, settings) }
@@ -188,6 +194,21 @@ private fun WeatherSection(day: TideDay, settings: AppSettings) {
 
 @Composable
 private fun WeatherContent(weather: Weather, settings: AppSettings) {
+    val bearing = weather.windBearingDegrees
+    val motionEnabled = rememberEventideMotionEnabled()
+    val arrowRotation = remember { Animatable(bearing ?: 0f) }
+
+    LaunchedEffect(bearing, motionEnabled) {
+        if (bearing == null) return@LaunchedEffect
+        if (!motionEnabled) {
+            arrowRotation.snapTo(bearing)
+            return@LaunchedEffect
+        }
+
+        val delta = ((bearing - (arrowRotation.value % 360f) + 540f) % 360f) - 180f
+        arrowRotation.animateTo(arrowRotation.value + delta, EventideMotion.directSpring)
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(weather.getWeatherEmoji(), fontSize = 32.sp)
@@ -200,9 +221,29 @@ private fun WeatherContent(weather: Weather, settings: AppSettings) {
             modifier = Modifier.fillMaxWidth().background(Ocean, RoundedCornerShape(6.dp)).padding(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("WIND", color = Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.width(10.dp))
-            Text(weather.windSpeed, color = White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Wind", color = Mint, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(weather.windSpeed, color = White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            }
+            weather.windDirectionLabel?.let { direction ->
+                Spacer(Modifier.width(8.dp))
+                if (bearing != null) {
+                    Text(
+                        text = "↑",
+                        modifier = Modifier.graphicsLayer { rotationZ = arrowRotation.value },
+                        color = Mint,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(
+                    if (direction == "Variable") direction else "From $direction",
+                    color = White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
         }
         Text(weather.source, color = Muted, fontSize = 11.sp)
     }

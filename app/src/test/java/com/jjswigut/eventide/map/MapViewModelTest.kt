@@ -184,6 +184,34 @@ class MapViewModelTest {
         assertFalse(state.menuState.expanded)
     }
 
+    @Test
+    fun `initialization publishes full station directory and open station resolves by id`() = runTest(testDispatcher) {
+        val station = Station("outside", com.google.android.gms.maps.model.LatLng(41.0, -72.0), "Outside", "RI")
+        val repository = FakeNoaaRepository(allStations = listOf(station))
+        val viewModel = viewModel(repository)
+
+        viewModel.handleAction(MapAction.Initialize(hasLocationPermission = false))
+        advanceUntilIdle()
+
+        assertEquals(listOf(station), viewModel.viewState.value.stationDirectory)
+        assertFalse(viewModel.viewState.value.directoryLoading)
+
+        viewModel.handleAction(MapAction.OpenStation(station.id))
+        advanceUntilIdle()
+        assertEquals(station, viewModel.viewState.value.selectedStation)
+    }
+
+    @Test
+    fun `initialization failure clears directory and loading state`() = runTest(testDispatcher) {
+        val viewModel = viewModel(FakeNoaaRepository(stationResult = Either.failure(UnknownError())))
+
+        viewModel.handleAction(MapAction.Initialize(hasLocationPermission = false))
+        advanceUntilIdle()
+
+        assertTrue(viewModel.viewState.value.stationDirectory.isEmpty())
+        assertFalse(viewModel.viewState.value.directoryLoading)
+    }
+
     private fun viewModel(repository: FakeNoaaRepository): MapViewModel {
         return MapViewModel(
             noaaRepository = repository,
@@ -237,14 +265,18 @@ private class TestDispatcherProvider(
     override val default: CoroutineDispatcher = dispatcher
 }
 
-private class FakeNoaaRepository : NoaaRepository {
+private class FakeNoaaRepository(
+    private val allStations: List<Station> = emptyList(),
+    private val stationResult: Either<List<Station>, GenericError>? = null,
+) : NoaaRepository {
     private val tides = mutableMapOf<String, CompletableDeferred<Either<List<TideDay>, GenericError>>>()
     private val weather = mutableMapOf<String, CompletableDeferred<Either<List<Weather>, GenericError>>>()
     private val marine = mutableMapOf<String, CompletableDeferred<Either<MarineConditions, GenericError>>>()
 
     override suspend fun fetchAndCacheStations() = Unit
 
-    override suspend fun getAllStations(): Either<List<Station>, GenericError> = Either.success(emptyList())
+    override suspend fun getAllStations(): Either<List<Station>, GenericError> =
+        stationResult ?: Either.success(allStations)
 
     override suspend fun getStationsWithinBounds(bounds: LatLngBounds): Either<List<Station>, GenericError> =
         Either.success(emptyList())

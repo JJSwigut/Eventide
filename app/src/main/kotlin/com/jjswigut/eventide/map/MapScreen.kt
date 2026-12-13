@@ -1,9 +1,7 @@
 package com.jjswigut.eventide.map
 
-import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -13,7 +11,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.maps.CameraUpdate
 import com.google.android.gms.maps.CameraUpdateFactory
@@ -39,16 +36,13 @@ import com.jjswigut.eventide.map.MapAction.SetTideAlertFilter
 import com.jjswigut.eventide.map.MapAction.SetTideAlertLeadTime
 import com.jjswigut.eventide.map.MapAction.SetTideUnit
 import com.jjswigut.eventide.map.MapAction.SetTimeFormat
-import com.jjswigut.eventide.map.MapAction.ToggleRadarOverlay
-import com.jjswigut.eventide.map.MapAction.ToggleSatelliteOverlay
 import com.jjswigut.eventide.map.MapAction.ToggleTideAlert
-import com.jjswigut.eventide.map.MapAction.ToggleWeatherOverlay
 import com.jjswigut.eventide.map.components.FavoritesPanel
+import com.jjswigut.eventide.map.components.MapNavigation
 import com.jjswigut.eventide.map.components.SettingsPanel
 import com.jjswigut.eventide.map.components.StationInfoRow
 import com.jjswigut.eventide.ui.components.ClusterPin
 import com.jjswigut.eventide.ui.components.EmptyStateOverlay
-import com.jjswigut.eventide.ui.components.MenuButton
 import com.jjswigut.eventide.ui.components.SplashScreen
 import com.jjswigut.eventide.ui.components.StationPin
 import kotlinx.coroutines.launch
@@ -183,7 +177,8 @@ fun MapScreen(
         SplashScreen(visible = !viewState.isMapLoaded)
 
         EmptyStateOverlay(
-            visible = viewState.showEmptyState,
+            visible = viewState.showEmptyState && viewState.stationDirectory.isNotEmpty() &&
+                viewState.listOfTideDays == null && !viewState.showFavorites && !viewState.showSettings,
             onNavigateToNearest = {
                 viewModel.handleAction(NavigateToNearestStation)
             },
@@ -202,49 +197,8 @@ fun MapScreen(
             )
         }
 
-        if (viewState.listOfTideDays == null) {
-            MenuButton(
-                expanded = viewState.menuState.expanded,
-                centerButton = viewState.menuState.centerButton,
-                menuButtons = viewState.menuState.outsideButtons,
-                selectedActions = buildSet {
-                    if (viewState.isRadarOverlayEnabled) add(ToggleRadarOverlay)
-                    if (viewState.isWeatherOverlayEnabled) add(ToggleWeatherOverlay)
-                    if (viewState.isSatelliteOverlayEnabled) add(ToggleSatelliteOverlay)
-                },
-                actionHandler = { action ->
-                    when (action) {
-                        ToggleRadarOverlay -> {
-                            val toggleMessage = if (viewState.isRadarOverlayEnabled) {
-                                "Radar has been disabled"
-                            } else {
-                                "Radar has been enabled"
-                            }
-                            Toast.makeText(context, toggleMessage, Toast.LENGTH_SHORT).show()
-                        }
-                        ToggleWeatherOverlay -> {
-                            val toggleMessage = if (viewState.isWeatherOverlayEnabled) {
-                                "Weather has been disabled"
-                            } else {
-                                "Weather has been enabled"
-                            }
-                            Toast.makeText(context, toggleMessage, Toast.LENGTH_SHORT).show()
-                        }
-                        ToggleSatelliteOverlay -> {
-                            val toggleMessage = if (viewState.isSatelliteOverlayEnabled) {
-                                "Clouds have been disabled"
-                            } else {
-                                "Clouds have been enabled"
-                            }
-                            Toast.makeText(context, toggleMessage, Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                    viewModel.handleAction(action)
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(bottom = 40.dp),
-            )
+        if (viewState.listOfTideDays == null && !viewState.showFavorites && !viewState.showSettings) {
+            MapNavigation(state = viewState, onAction = { viewModel.handleAction(it) })
         }
 
         if (viewState.showFavorites) {
