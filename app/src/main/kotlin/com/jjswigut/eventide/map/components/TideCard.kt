@@ -1,15 +1,11 @@
 package com.jjswigut.eventide.map.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -19,536 +15,212 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jjswigut.eventide.data.models.SunMoonData
 import com.jjswigut.eventide.data.models.Tide
 import com.jjswigut.eventide.data.models.TideDay
+import com.jjswigut.eventide.data.models.TideValue
 import com.jjswigut.eventide.data.models.Weather
 import com.jjswigut.eventide.settings.AppSettings
 import com.jjswigut.eventide.settings.displayHeight
 import com.jjswigut.eventide.settings.displayTemperature
 import com.jjswigut.eventide.settings.displayTime
 import com.jjswigut.eventide.ui.components.BodyText
-import com.jjswigut.eventide.ui.components.DateHeaderText
-import com.jjswigut.eventide.ui.components.EnhancedBodyText
-import com.jjswigut.eventide.ui.components.LargeBodyText
-import com.jjswigut.eventide.ui.components.SectionTitleText
 import com.jjswigut.eventide.ui.components.ShimmerLoading
-import com.jjswigut.eventide.ui.theme.BackgroundDark
-import com.jjswigut.eventide.ui.theme.PrimaryLight
-import kotlin.math.max
-import kotlin.math.min
+import java.time.Instant
+import java.time.LocalDateTime
 
-// Design System Constants
-private object TideCardDesign {
-    val cardCornerRadius = 16.dp
-    val sectionCornerRadius = 12.dp
-
-    val cardBorderWidth = 2.dp
-    val cardBackgroundAlpha = 0.85f
-    val cardBorderAlpha = 0.6f
-
-    val tidesBackgroundAlpha = 0.9f
-    val weatherBackgroundAlpha = 0.95f
-
-    // Base values for 700dp height (scale proportionally from these)
-    const val BASE_HEIGHT = 700f
-    const val MIN_SCALE = 0.55f
-    const val MAX_SCALE = 1.15f
-}
-
-// Adaptive sizing that scales proportionally with available space
-private class AdaptiveSize(availableHeightDp: Float) {
-    // Calculate scale factor (clamped between min and max)
-    private val scaleFactor = min(
-        TideCardDesign.MAX_SCALE,
-        max(TideCardDesign.MIN_SCALE, availableHeightDp / TideCardDesign.BASE_HEIGHT),
-    )
-
-    // All sizes scale proportionally
-    val cardPadding: Dp = (16 * scaleFactor).dp
-    val sectionSpacing: Dp = (10 * scaleFactor).dp
-    val contentPadding: Dp = (12 * scaleFactor).dp
-    val emojiSize: TextUnit = (44 * scaleFactor).sp
-    val temperatureFontSize: TextUnit = (28 * scaleFactor).sp
-    val tempBoxPaddingHorizontal: Dp = (16 * scaleFactor).dp
-    val tempBoxPaddingVertical: Dp = (8 * scaleFactor).dp
-    val tempLabelFontSize: TextUnit = (10 * scaleFactor).sp
-    val tempArrowFontSize: TextUnit = (13 * scaleFactor).sp
-    val iconSize: Dp = (20 * scaleFactor).dp
-    val tideRowPadding: Dp = (1 * scaleFactor).dp
-    val windFontSize: TextUnit = (13 * scaleFactor).sp
-    val astroFontSize: TextUnit = (12 * scaleFactor).sp
-    val letterSpacing: TextUnit = (1.0 * scaleFactor).sp
-    val weatherSpacing: Dp = (4 * scaleFactor).dp
-    val sectionHeaderPadding: Dp = (6 * scaleFactor).dp
-    val astroPadding: Dp = (8 * scaleFactor).dp
-}
-
-// Weather Temperature Colors
-private object TemperatureColors {
-    val lowBackground = Color(0xFF4A90E2).copy(alpha = 0.25f)
-    val lowText = Color(0xFF1E4A6F)
-    val highBackground = Color(0xFFFF6B35).copy(alpha = 0.25f)
-    val highText = Color(0xFFC53D0F)
-    val labelText = Color.White
-}
+private val Ocean = Color(0xFF062D33)
+private val Section = Color(0xFF103F46)
+private val White = Color(0xFFFFFFFF)
+private val Muted = Color(0xFFB7D4D5)
+private val Mint = Color(0xFF70E6CE)
+private val Amber = Color(0xFFFFC36A)
 
 @Composable
 fun TideCard(
-    modifier: Modifier = Modifier.fillMaxHeight(.8f),
+    modifier: Modifier = Modifier.fillMaxWidth(),
     day: TideDay,
     settings: AppSettings,
+    followingDay: TideDay?,
+    instant: Instant,
+    snapshot: @Composable () -> Unit,
 ) {
-    val boxWidth = LocalConfiguration.current.screenWidthDp - 48
+    val now = day.stationTime(instant)
+    val today = now?.toLocalDate()
+    val prediction = nextTidePrediction(day, now, followingDay)
 
-    @Suppress("UnusedBoxWithConstraintsScope")
-    BoxWithConstraints(
+    Column(
         modifier = modifier
-            .width(boxWidth.dp)
-            .background(
-                color = BackgroundDark.copy(alpha = TideCardDesign.cardBackgroundAlpha),
-                shape = RoundedCornerShape(TideCardDesign.cardCornerRadius),
-            )
-            .border(
-                width = TideCardDesign.cardBorderWidth,
-                color = PrimaryLight.copy(alpha = TideCardDesign.cardBorderAlpha),
-                shape = RoundedCornerShape(TideCardDesign.cardCornerRadius),
-            ),
-        contentAlignment = Alignment.Center,
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        val availableHeight = maxHeight
-        val adaptiveSize = remember(availableHeight) { AdaptiveSize(availableHeight.value) }
+        NextTideSection(
+            day = day,
+            prediction = prediction,
+            today = today,
+            settings = settings,
+        )
+        snapshot()
+        TidesSection(day = day, settings = settings, now = now)
+        WeatherSection(day = day, settings = settings)
+        day.sunMoonData?.let { SunMoonRow(it, settings) }
+    }
+}
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(adaptiveSize.cardPadding),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            DateHeader(date = day.date, adaptiveSize = adaptiveSize)
-
-            day.sunMoonData?.let { sunMoonData ->
-                Spacer(Modifier.height(adaptiveSize.sectionSpacing))
-                SunMoonRow(
-                    sunMoonData = sunMoonData,
-                    adaptiveSize = adaptiveSize,
-                    settings = settings,
-                )
+@Composable
+private fun NextTideSection(
+    day: TideDay,
+    prediction: TidePredictionResult,
+    today: java.time.LocalDate?,
+    settings: AppSettings,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Section, RoundedCornerShape(8.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(if (today != null && day.dateValue == today) "NEXT TIDE" else "FIRST TIDE OF THE DAY", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        when {
+            day.isTidesLoading -> ShimmerLoading(Modifier.fillMaxWidth())
+            prediction is TidePredictionResult.Available -> {
+                val tide = prediction.tide
+                val time = tide.displayTime(settings)
+                val level = if (tide.tideValue == TideValue.High) "High" else "Low"
+                val label = if (tide.dateTime?.toLocalDate() != day.dateValue) "Tomorrow · " else ""
+                Text("$label$level at $time", color = White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Text(tide.displayHeight(settings), color = Mint, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
             }
-
-            Spacer(Modifier.height(adaptiveSize.sectionSpacing))
-
-            TidesSection(
-                modifier = Modifier.weight(0.5f),
-                day = day,
-                adaptiveSize = adaptiveSize,
-                settings = settings,
+            prediction is TidePredictionResult.PastDay -> Text(
+                "Predictions for this date have passed",
+                color = Amber,
+                fontSize = 14.sp,
             )
-
-            Spacer(Modifier.height(adaptiveSize.sectionSpacing))
-
-            WeatherSection(
-                modifier = Modifier.weight(0.5f),
-                day = day,
-                adaptiveSize = adaptiveSize,
-                settings = settings,
-            )
+            else -> Text("Tide prediction unavailable", color = Muted, fontSize = 14.sp)
         }
     }
 }
 
 @Composable
-private fun DateHeader(
-    date: String,
-    adaptiveSize: AdaptiveSize,
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                color = PrimaryLight,
-                shape = RoundedCornerShape(TideCardDesign.sectionCornerRadius),
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        DateHeaderText(
-            modifier = Modifier.padding(
-                horizontal = 12.dp,
-                vertical = adaptiveSize.sectionHeaderPadding,
-            ),
-            text = date,
-        )
-    }
-}
-
-@Composable
-private fun SunMoonRow(
-    sunMoonData: SunMoonData,
-    adaptiveSize: AdaptiveSize,
-    settings: AppSettings,
-) {
-    val sunriseText = sunMoonData.sunrise?.displayTime(settings) ?: "--"
-    val sunsetText = sunMoonData.sunset?.displayTime(settings) ?: "--"
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                color = PrimaryLight.copy(alpha = 0.65f),
-                shape = RoundedCornerShape(TideCardDesign.sectionCornerRadius),
-            )
-            .padding(horizontal = adaptiveSize.astroPadding, vertical = adaptiveSize.sectionHeaderPadding),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(
-            modifier = Modifier.weight(1f),
-            text = "☀ $sunriseText / $sunsetText",
-            fontSize = adaptiveSize.astroFontSize,
-            fontWeight = FontWeight.Bold,
-            color = BackgroundDark,
-            maxLines = 1,
-        )
-
-        Text(
-            text = "${sunMoonData.moonPhase.icon} ${sunMoonData.moonIlluminationPercent}%",
-            fontSize = adaptiveSize.astroFontSize,
-            fontWeight = FontWeight.Bold,
-            color = BackgroundDark,
-            maxLines = 1,
-            textAlign = TextAlign.End,
-        )
-    }
-}
-
-@Composable
-private fun TidesSection(
-    modifier: Modifier = Modifier,
-    day: TideDay,
-    adaptiveSize: AdaptiveSize,
-    settings: AppSettings,
-) {
+private fun TidesSection(day: TideDay, settings: AppSettings, now: LocalDateTime?) {
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
-            .background(
-                color = PrimaryLight.copy(alpha = TideCardDesign.tidesBackgroundAlpha),
-                shape = RoundedCornerShape(TideCardDesign.sectionCornerRadius),
-            ),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .background(Section, RoundedCornerShape(8.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        SectionTitleText(
-            modifier = Modifier.padding(
-                horizontal = 12.dp,
-                vertical = adaptiveSize.sectionHeaderPadding,
-            ),
-            text = "Tides",
-        )
-        if (day.isTidesLoading) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(
-                        horizontal = adaptiveSize.contentPadding,
-                        vertical = adaptiveSize.sectionHeaderPadding,
-                    ),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                ShimmerLoading(modifier = Modifier.fillMaxWidth())
-            }
-        } else if (day.tides.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(
-                        horizontal = adaptiveSize.contentPadding,
-                        vertical = adaptiveSize.sectionHeaderPadding,
-                    ),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                BodyText(
-                    text = "Tides unavailable",
-                    textAlign = TextAlign.Center,
-                )
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(
-                        vertical = adaptiveSize.tideRowPadding,
-                        horizontal = 8.dp,
-                    ),
-                verticalArrangement = Arrangement.spacedBy(adaptiveSize.weatherSpacing),
-            ) {
-                TideGraph(
+        SectionHeading("Tides")
+        when {
+            day.isTidesLoading -> ShimmerLoading(Modifier.fillMaxWidth())
+            day.tides.isEmpty() -> BodyText(text = "Tides unavailable", color = Muted)
+            else -> {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
-                    tides = day.tides,
-                    settings = settings,
-                )
-
-                day.tides.forEach { tide ->
-                    TideRow(tide = tide, adaptiveSize = adaptiveSize, settings = settings)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun WeatherSection(
-    modifier: Modifier = Modifier,
-    day: TideDay,
-    adaptiveSize: AdaptiveSize,
-    settings: AppSettings,
-) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(
-                color = PrimaryLight.copy(alpha = TideCardDesign.weatherBackgroundAlpha),
-                shape = RoundedCornerShape(TideCardDesign.sectionCornerRadius),
-            ),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        SectionTitleText(
-            modifier = Modifier.padding(
-                horizontal = 12.dp,
-                vertical = adaptiveSize.sectionHeaderPadding,
-            ),
-            text = "Weather",
-        )
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .padding(
-                    horizontal = adaptiveSize.contentPadding,
-                    vertical = adaptiveSize.sectionHeaderPadding,
-                ),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            when {
-                day.isWeatherLoading -> {
-                    ShimmerLoading(modifier = Modifier.fillMaxWidth())
-                }
-
-                day.weather != null -> {
-                    WeatherContent(weather = day.weather, adaptiveSize = adaptiveSize, settings = settings)
-                }
-
-                else -> {
-                    BodyText(
-                        text = "Weather unavailable",
-                        textAlign = TextAlign.Center,
+                        .background(Color(0xFFE7F3EF), RoundedCornerShape(6.dp))
+                        .padding(4.dp),
+                ) {
+                    TideGraph(
+                        now = now,
+                        tides = day.tides,
+                        settings = settings,
+                        modifier = Modifier.fillMaxWidth().height(190.dp),
                     )
                 }
+                day.tides.forEach { TideRow(it, settings) }
             }
         }
     }
 }
 
 @Composable
-private fun TideRow(
-    tide: Tide,
-    adaptiveSize: AdaptiveSize,
-    settings: AppSettings,
-) {
+private fun TideRow(tide: Tide, settings: AppSettings) {
     Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painter = painterResource(tide.tideValue.iconRes),
+            contentDescription = if (tide.tideValue == TideValue.High) "High tide" else "Low tide",
+            tint = Mint,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = if (tide.tideValue == TideValue.High) "High" else "Low",
+            modifier = Modifier.weight(1f),
+            color = Muted,
+            fontSize = 14.sp,
+        )
+        Text(tide.displayTime(settings), color = White, fontSize = 14.sp)
+        Spacer(Modifier.width(16.dp))
+        Text(tide.displayHeight(settings), color = Mint, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun WeatherSection(day: TideDay, settings: AppSettings) {
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(
-                horizontal = adaptiveSize.contentPadding,
-                vertical = adaptiveSize.tideRowPadding,
-            ),
+            .background(Section, RoundedCornerShape(8.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        SectionHeading("Weather")
+        when {
+            day.isWeatherLoading -> ShimmerLoading(Modifier.fillMaxWidth())
+            day.weather == null -> BodyText(text = "Weather unavailable", color = Muted)
+            else -> WeatherContent(day.weather, settings)
+        }
+    }
+}
+
+@Composable
+private fun WeatherContent(weather: Weather, settings: AppSettings) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(weather.getWeatherEmoji(), fontSize = 32.sp)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(weather.conditions, color = White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text("${weather.lowTemp.displayTemperature(settings)} low · ${weather.highTemp.displayTemperature(settings)} high", color = Muted, fontSize = 13.sp)
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().background(Ocean, RoundedCornerShape(6.dp)).padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("WIND", color = Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(10.dp))
+            Text(weather.windSpeed, color = White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Text(weather.source, color = Muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun SunMoonRow(data: SunMoonData, settings: AppSettings) {
+    Row(
+        modifier = Modifier.fillMaxWidth().background(Section, RoundedCornerShape(8.dp)).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Icon(
-            modifier = Modifier.size(adaptiveSize.iconSize),
-            painter = painterResource(id = tide.tideValue.iconRes),
-            contentDescription = null,
-            tint = BackgroundDark,
-        )
-
-        Spacer(Modifier.width(6.dp))
-
-        EnhancedBodyText(
-            modifier = Modifier.weight(1f),
-            text = tide.displayTime(settings),
-            textAlign = TextAlign.Start,
-            fontWeight = FontWeight.Medium,
-        )
-
-        EnhancedBodyText(
-            text = tide.displayHeight(settings),
-            textAlign = TextAlign.End,
-            fontWeight = FontWeight.Bold,
-        )
+        Text("☀ ${data.sunrise?.displayTime(settings) ?: "--"} / ${data.sunset?.displayTime(settings) ?: "--"}", color = White, fontSize = 13.sp)
+        Text("${data.moonPhase.icon} ${data.moonIlluminationPercent}%", color = White, fontSize = 13.sp)
     }
 }
 
 @Composable
-private fun WeatherContent(
-    weather: Weather,
-    adaptiveSize: AdaptiveSize,
-    settings: AppSettings,
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceEvenly,
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        Text(
-            text = weather.getWeatherEmoji(),
-            fontSize = adaptiveSize.emojiSize,
-        )
-
-        LargeBodyText(
-            text = weather.conditions,
-            textAlign = TextAlign.Center,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TemperatureBox(
-                label = "LOW",
-                temperature = weather.lowTemp.displayTemperature(settings),
-                arrow = "↓",
-                backgroundColor = TemperatureColors.lowBackground,
-                textColor = TemperatureColors.lowText,
-                adaptiveSize = adaptiveSize,
-            )
-
-            TemperatureBox(
-                label = "HIGH",
-                temperature = weather.highTemp.displayTemperature(settings),
-                arrow = "↑",
-                backgroundColor = TemperatureColors.highBackground,
-                textColor = TemperatureColors.highText,
-                adaptiveSize = adaptiveSize,
-            )
-        }
-
-        WindInfo(windSpeed = weather.windSpeed, adaptiveSize = adaptiveSize)
-
-        BodyText(
-            text = weather.sourceLabel(),
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-        )
-    }
-}
-
-private fun Weather.sourceLabel(): String {
-    return source
-}
-
-@Composable
-private fun TemperatureBox(
-    label: String,
-    temperature: String,
-    arrow: String,
-    backgroundColor: Color,
-    textColor: Color,
-    adaptiveSize: AdaptiveSize,
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-        modifier = Modifier
-            .background(
-                color = backgroundColor,
-                shape = RoundedCornerShape(12.dp),
-            )
-            .padding(
-                horizontal = adaptiveSize.tempBoxPaddingHorizontal,
-                vertical = adaptiveSize.tempBoxPaddingVertical,
-            ),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = label,
-                fontSize = adaptiveSize.tempLabelFontSize,
-                fontWeight = FontWeight.Black,
-                color = TemperatureColors.labelText,
-                letterSpacing = adaptiveSize.letterSpacing,
-            )
-            Text(
-                text = arrow,
-                fontSize = adaptiveSize.tempArrowFontSize,
-                color = TemperatureColors.labelText,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-
-        Text(
-            text = temperature,
-            fontSize = adaptiveSize.temperatureFontSize,
-            fontWeight = FontWeight.Black,
-            color = textColor,
-        )
-    }
-}
-
-@Composable
-private fun WindInfo(
-    windSpeed: String,
-    adaptiveSize: AdaptiveSize,
-) {
-    Row(
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth(0.85f)
-            .background(
-                color = PrimaryLight.copy(alpha = 0.3f),
-                shape = RoundedCornerShape(8.dp),
-            )
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-    ) {
-        Text(
-            text = "Wind:",
-            fontSize = adaptiveSize.windFontSize,
-            fontWeight = FontWeight.Bold,
-            color = BackgroundDark,
-        )
-        Spacer(Modifier.width(6.dp))
-        EnhancedBodyText(
-            text = windSpeed,
-            textAlign = TextAlign.Center,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-        )
-    }
+private fun SectionHeading(label: String) {
+    Text(label, color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
 }
