@@ -19,7 +19,7 @@ import com.jjswigut.eventide.utils.GenericError
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import java.time.LocalDate
+import java.time.Clock
 
 internal class NoaaRepositoryImpl(
     private val noaaService: NoaaService,
@@ -27,6 +27,7 @@ internal class NoaaRepositoryImpl(
     private val marineService: MarineService,
     private val stationsDb: StationsDb,
     private val tidePredictionCache: TidePredictionCache,
+    private val clock: Clock = Clock.systemDefaultZone(),
 ) : NoaaRepository {
 
     override suspend fun fetchAndCacheStations() {
@@ -48,9 +49,9 @@ internal class NoaaRepositoryImpl(
             is Either.Failure -> {
                 val cached = runCatching { tidePredictionCache.get(stationID) }.getOrNull()
                     ?: return result
-                val today = LocalDate.now()
+                val earliestRelevantDate = clock.instant().earliestStationDate()
                 val tideDays = cached.response.toListOfTideDays()
-                    .filter { it.dateValue?.isBefore(today) == false }
+                    .filter { it.dateValue?.isBefore(earliestRelevantDate) == false }
                     .map { it.copy(cachedAt = cached.cachedAt) }
                     .withStationSunMoonData(station)
                 if (tideDays.isEmpty()) result else Either.success(tideDays)

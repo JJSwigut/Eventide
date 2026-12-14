@@ -276,6 +276,32 @@ PY
   adb -s "${ANDROID_SERIAL}" shell input tap ${coordinates}
 }
 
+swipe_planner_to_day_two() {
+  local size width height center_y
+  size="$(adb -s "${ANDROID_SERIAL}" shell wm size 2>/dev/null | tr -d '\r' | awk -F': ' '/Physical size/ { print $2; exit }')"
+  width="${size%x*}"
+  height="${size#*x}"
+  center_y="$(python3 - "${UI_DUMP_LOCAL}" <<'PY'
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+for node in ET.parse(sys.argv[1]).iter("node"):
+    if node.attrib.get("text") == "DAY 1":
+        match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.attrib.get("bounds", ""))
+        if match:
+            _, top, _, bottom = map(int, match.groups())
+            print((top + bottom) // 2)
+            break
+PY
+  )"
+  if [[ -z "${width}" || -z "${height}" || -z "${center_y}" ]]; then
+    echo "Unable to determine planner swipe bounds from the device and UI." >&2
+    return 1
+  fi
+  adb -s "${ANDROID_SERIAL}" shell input swipe "$((width * 4 / 5))" "${center_y}" "$((width / 5))" "${center_y}" 400
+}
+
 assert_app_running() {
   if ! adb -s "${ANDROID_SERIAL}" shell pidof "${PACKAGE_NAME}" >/dev/null 2>&1; then
     echo "Eventide process is not running after launch." >&2
@@ -341,7 +367,40 @@ if [[ "${SMOKE_FIXTURE}" == "1" ]]; then
   wait_for_ui_text "Smoke Harbor" "station identity visible"
   wait_for_ui_text "Tides" "station detail tide section rendered"
   capture_screenshot "${SMOKE_DIR}/station-overview.png"
+  wait_for_ui_text_after_scroll "Compare days" "day comparison action rendered"
+  tap_ui_text_center "Compare days"
+  wait_for_ui_text "DAY 1" "trip planner opened on first fixture day"
+  swipe_planner_to_day_two
+  wait_for_ui_text "DAY 2" "trip planner swiped to second fixture day"
+  select_label="$(python3 - "${UI_DUMP_LOCAL}" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+for node in ET.parse(sys.argv[1]).iter("node"):
+    label = node.get("text", "")
+    if label.startswith("Select ") and ", " in label:
+        print(label)
+        break
+PY
+  )"
+  [[ -n "$select_label" ]] || { echo "No planner date action" >&2; exit 1; }
+  tap_ui_text_center "$select_label"
+  size="$(adb -s "${ANDROID_SERIAL}" shell wm size | tr -d '\r' | awk -F': ' '/size:/ { value=$2 } END { print value }')"
+  width="${size%x*}"
+  height="${size#*x}"
+  adb -s "${ANDROID_SERIAL}" shell input swipe "$((width / 2))" "$((height / 4))" "$((width / 2))" "$((height * 4 / 5))" 250
+  wait_for_ui_text "Smoke Harbor" "station returned after day selection"
+  python3 - "${UI_DUMP_LOCAL}" "${select_label#*, }" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+nodes = ET.parse(sys.argv[1]).iter("node")
+tabs = [node for node in nodes if "selected" in node.attrib and
+        any(child.get("text") == sys.argv[2] for child in node.iter("node"))]
+if not any(tab.get("selected") == "true" and tab.get("index") == "1" for tab in tabs):
+    raise SystemExit(f"Planner date {sys.argv[2]} is not the selected station tab")
+PY
   wait_for_ui_text_after_scroll "1:14am" "deterministic tide content rendered"
+  wait_for_ui_text_after_scroll "Partly cloudy" "second fixture forecast rendered"
   wait_for_ui_text_after_scroll "National Weather Service" "deterministic weather attribution rendered"
   wait_for_ui_text_after_scroll "Marine conditions" "station detail marine panel rendered"
   wait_for_ui_text_after_scroll "Nearby buoy 44060" "deterministic NDBC buoy content rendered"

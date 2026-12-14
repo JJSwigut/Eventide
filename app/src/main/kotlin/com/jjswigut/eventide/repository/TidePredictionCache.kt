@@ -8,7 +8,7 @@ import kotlinx.serialization.json.Json
 import java.security.MessageDigest
 import java.time.Clock
 import java.time.Instant
-import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.Locale
 
 internal class TidePredictionCache(
@@ -25,7 +25,7 @@ internal class TidePredictionCache(
     @Synchronized
     fun save(stationId: String, response: TidesResponse): Instant? {
         val now = Instant.now(clock)
-        if (!response.isValidForCache(now.atZone(clock.zone).toLocalDate())) return null
+        if (!response.isValidForCache(now)) return null
 
         val key = stationKey(stationId)
         val serialized = json.encodeToString(CachedTides.serializer(), CachedTides(now.toEpochMilli(), response))
@@ -59,7 +59,7 @@ internal class TidePredictionCache(
             }
         val cachedAt = Instant.ofEpochMilli(cached.cachedAtEpochMillis)
         val age = Instant.now(clock).toEpochMilli() - cached.cachedAtEpochMillis
-        if (age !in 0..CACHE_TTL_MILLIS || !cached.response.isValidForCache(LocalDate.now(clock))) {
+        if (age !in 0..CACHE_TTL_MILLIS || !cached.response.isValidForCache(clock.instant())) {
             storage.remove(key)
             return null
         }
@@ -93,11 +93,14 @@ private data class CachedTides(
     val response: TidesResponse,
 )
 
-private fun TidesResponse.isValidForCache(today: LocalDate): Boolean =
+// NOAA station dates have no offset here. Discard a day only once it has ended worldwide.
+internal fun Instant.earliestStationDate() = atOffset(ZoneOffset.ofHours(-12)).toLocalDate()
+
+private fun TidesResponse.isValidForCache(now: Instant): Boolean =
     error == null && predictions.isNotEmpty() &&
         predictions.all { it.type in setOf("H", "L") && it.v.toDoubleOrNull()?.isFinite() == true } &&
         toListOfTideDays().any { day ->
-            day.dateValue?.let { !it.isBefore(today) } == true
+            day.dateValue?.let { !it.isBefore(now.earliestStationDate()) } == true
         }
 
 internal interface TideCacheStorage {
