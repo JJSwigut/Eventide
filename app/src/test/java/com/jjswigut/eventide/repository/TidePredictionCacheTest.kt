@@ -69,6 +69,26 @@ class TidePredictionCacheTest {
         assertEquals(0, storage.keys().size)
     }
 
+    @Test
+    fun `adjacent station-local dates remain cacheable when phone date differs`() {
+        val storage = InMemoryTideCacheStorage()
+        val cache = TidePredictionCache(storage, Clock.fixed(Instant.parse("2026-12-13T02:00:00Z"), ZoneId.of("UTC")))
+
+        assertNotNull(cache.save("station-yesterday", response("2026-12-12")))
+
+        assertNotNull(cache.get("station-yesterday"))
+        assertNull(TidePredictionCache(storage, Clock.fixed(now, ZoneId.of("UTC"))).get("station-yesterday"))
+    }
+
+    @Test
+    fun `predictions older than adjacent date are rejected`() {
+        val storage = InMemoryTideCacheStorage()
+        val cache = TidePredictionCache(storage, Clock.fixed(now, ZoneId.of("UTC")))
+
+        assertNull(cache.save("obsolete", response("2026-12-11")))
+        assertEquals(0, storage.keys().size)
+    }
+
     private fun response(date: String) = TidesResponse(
         predictions = listOf(TideDTO(t = "$date 06:00", type = "H", v = "1.0")),
     )
