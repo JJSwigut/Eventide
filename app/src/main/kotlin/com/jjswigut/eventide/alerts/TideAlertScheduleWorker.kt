@@ -44,7 +44,7 @@ class TideAlertScheduleWorker(
         }
 
         val tidesResult = noaaRepository.getTidesForStation(stationId)
-        if (tidesResult !is Either.Success) {
+        if (tidesResult !is Either.Success || tidesResult.value.any { it.cachedAt != null }) {
             return Result.retry()
         }
 

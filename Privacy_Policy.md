@@ -1,6 +1,6 @@
 # Privacy Policy
 
-_Last updated: July 9, 2026_
+_Last updated: December 13, 2026_
 
 Eventide is a tide and marine-conditions Android app. This policy describes what the app stores on your device, what it sends to third-party services, and what the developer does not collect.
 
@@ -13,10 +13,13 @@ Eventide does not send personal data to developer-operated servers. The develope
 Eventide stores app data locally on your device so the app can work between launches. This can include:
 
 - Cached NOAA tide station metadata and a last-updated timestamp.
+- Recent tide predictions and their download times for use when a refresh fails.
 - Favorite stations, home station, tide-alert preferences, and display settings.
 - Android system scheduling data needed for tide alert notifications.
 
 You can remove this local data by clearing Eventide's app data or uninstalling the app.
+
+If you add the home screen widget, your home station and its tide information can appear on your device's home screen. The widget periodically requests updated tide and forecast information for that station.
 
 ## Location and Station Coordinates
 
