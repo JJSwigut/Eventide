@@ -12,6 +12,8 @@ interface SettingsRepository {
     suspend fun setTimeFormat(timeFormat: TimeFormat)
 
     suspend fun setHomeStationId(stationId: String?)
+
+    suspend fun setAnalyticsEnabled(enabled: Boolean)
 }
 
 data class AppSettings(
@@ -19,6 +21,7 @@ data class AppSettings(
     val tempUnit: TempUnit = TempUnit.Fahrenheit,
     val timeFormat: TimeFormat = TimeFormat.TwelveHour,
     val homeStationId: String? = null,
+    val analyticsEnabled: Boolean = false,
 )
 
 enum class TideUnit(

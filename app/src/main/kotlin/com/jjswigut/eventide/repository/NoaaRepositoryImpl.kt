@@ -19,12 +19,15 @@ import com.jjswigut.eventide.utils.GenericError
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import java.time.Clock
 
-class NoaaRepositoryImpl(
+internal class NoaaRepositoryImpl(
     private val noaaService: NoaaService,
     private val weatherService: WeatherService,
     private val marineService: MarineService,
     private val stationsDb: StationsDb,
+    private val tidePredictionCache: TidePredictionCache,
+    private val clock: Clock = Clock.systemDefaultZone(),
 ) : NoaaRepository {
 
     override suspend fun fetchAndCacheStations() {
@@ -37,15 +40,27 @@ class NoaaRepositoryImpl(
 
     override suspend fun getTidesForStation(stationID: String): Either<List<TideDay>, GenericError> {
         val station = getStationById(stationID)
-        return noaaService.getTidesForStation(stationID).processSuccess { response ->
-            val tideDays = response.toListOfTideDays()
-            if (station == null) {
-                tideDays
-            } else {
-                tideDays.withSunMoonData(station.latLng)
+        return when (val result = noaaService.getTidesForStation(stationID)) {
+            is Either.Success -> {
+                // A cache write must not turn a valid live response into a failure.
+                runCatching { tidePredictionCache.save(stationID, result.value) }
+                Either.success(result.value.toListOfTideDays().withStationSunMoonData(station))
+            }
+            is Either.Failure -> {
+                val cached = runCatching { tidePredictionCache.get(stationID) }.getOrNull()
+                    ?: return result
+                val earliestRelevantDate = clock.instant().earliestStationDate()
+                val tideDays = cached.response.toListOfTideDays()
+                    .filter { it.dateValue?.isBefore(earliestRelevantDate) == false }
+                    .map { it.copy(cachedAt = cached.cachedAt) }
+                    .withStationSunMoonData(station)
+                if (tideDays.isEmpty()) result else Either.success(tideDays)
             }
         }
     }
+
+    private fun List<TideDay>.withStationSunMoonData(station: Station?): List<TideDay> =
+        if (station == null) this else withSunMoonData(station.latLng)
 
     override suspend fun getTidesWithWeather(stationID: String): Either<List<TideDay>, GenericError> =
         coroutineScope {

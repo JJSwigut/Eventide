@@ -12,6 +12,8 @@ import com.google.android.gms.maps.model.LatLngBounds
 import com.google.maps.android.compose.CameraPositionState
 import com.jjswigut.eventide.R
 import com.jjswigut.eventide.alerts.TideAlertScheduler
+import com.jjswigut.eventide.analytics.AppEvent
+import com.jjswigut.eventide.analytics.EventideAnalytics
 import com.jjswigut.eventide.data.models.MarineConditions
 import com.jjswigut.eventide.data.models.Station
 import com.jjswigut.eventide.data.models.TideAlertFilter
@@ -34,6 +36,8 @@ import com.jjswigut.eventide.map.MapAction.NavigateToNearestStation
 import com.jjswigut.eventide.map.MapAction.OpenFavorite
 import com.jjswigut.eventide.map.MapAction.OpenFavorites
 import com.jjswigut.eventide.map.MapAction.OpenSettings
+import com.jjswigut.eventide.map.MapAction.OpenStation
+import com.jjswigut.eventide.map.MapAction.SetAnalyticsEnabled
 import com.jjswigut.eventide.map.MapAction.SetHomeStation
 import com.jjswigut.eventide.map.MapAction.SetTempUnit
 import com.jjswigut.eventide.map.MapAction.SetTideAlertFilter
@@ -69,6 +73,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -119,6 +124,7 @@ class MapViewModel(
     private val settingsRepository: SettingsRepository,
     private val dispatcher: Dispatcher,
     private val locationClient: FusedLocationProviderClient,
+    private val analytics: EventideAnalytics,
 ) : ViewModel() {
 
     private var getStationsJob: Job? = null
@@ -161,7 +167,7 @@ class MapViewModel(
                     getUserLocation()
                 }
                 is GetTidesForStation -> {
-                    getTidesForStation(action.stationId)
+                    getTidesForStation(action.stationId, userInitiated = true)
                 }
                 is HandleMapMotion -> {
                     handleMapMotion(action.isMoving, action.bounds)
@@ -171,6 +177,9 @@ class MapViewModel(
                 }
                 is NavigateToNearestStation -> {
                     navigateToNearestStation()
+                }
+                is OpenStation -> {
+                    openStation(action.stationId)
                 }
                 is ToggleFavorite -> {
                     toggleFavorite()
@@ -192,6 +201,9 @@ class MapViewModel(
                 }
                 is SetTimeFormat -> {
                     settingsRepository.setTimeFormat(action.timeFormat)
+                }
+                is SetAnalyticsEnabled -> {
+                    settingsRepository.setAnalyticsEnabled(action.enabled)
                 }
                 is SetHomeStation -> {
                     settingsRepository.setHomeStationId(action.stationId)
@@ -231,28 +243,31 @@ class MapViewModel(
                     openFavorite(action.stationId)
                 }
                 is ToggleRadarOverlay -> {
-                    updateViewState {
-                        copy(
-                            isRadarOverlayEnabled = !isRadarOverlayEnabled,
-                            menuState = menuState.copy(expanded = false),
+                    val previous = _viewState.getAndUpdate {
+                        it.copy(
+                            isRadarOverlayEnabled = !it.isRadarOverlayEnabled,
+                            menuState = it.menuState.copy(expanded = false),
                         )
                     }
+                    if (!previous.isRadarOverlayEnabled) analytics.record(AppEvent.RadarEnabled)
                 }
                 is ToggleWeatherOverlay -> {
-                    updateViewState {
-                        copy(
-                            isWeatherOverlayEnabled = !isWeatherOverlayEnabled,
-                            menuState = menuState.copy(expanded = false),
+                    val previous = _viewState.getAndUpdate {
+                        it.copy(
+                            isWeatherOverlayEnabled = !it.isWeatherOverlayEnabled,
+                            menuState = it.menuState.copy(expanded = false),
                         )
                     }
+                    if (!previous.isWeatherOverlayEnabled) analytics.record(AppEvent.WeatherEnabled)
                 }
                 is ToggleSatelliteOverlay -> {
-                    updateViewState {
-                        copy(
-                            isSatelliteOverlayEnabled = !isSatelliteOverlayEnabled,
-                            menuState = menuState.copy(expanded = false),
+                    val previous = _viewState.getAndUpdate {
+                        it.copy(
+                            isSatelliteOverlayEnabled = !it.isSatelliteOverlayEnabled,
+                            menuState = it.menuState.copy(expanded = false),
                         )
                     }
+                    if (!previous.isSatelliteOverlayEnabled) analytics.record(AppEvent.CloudsEnabled)
                 }
                 is MenuClicked -> {
                     updateViewState {
@@ -332,18 +347,16 @@ class MapViewModel(
 
     private suspend fun navigateToNearestStation() {
         val currentLocation = cameraState.position.target
-        val nearest = allStations.minByOrNull { station ->
-            distanceBetween(currentLocation, station.position)
+        val nearest = viewState.value.stationDirectory.minByOrNull { station ->
+            distanceBetween(currentLocation, station.latLng)
         }
 
         nearest?.let { station ->
-            // Dismiss empty state first
             updateViewState {
                 copy(showEmptyState = false)
             }
-
-            // Animate to the station (without opening tides)
-            animateCameraPosition(target = station.position, zoom = 13f)
+            animateCameraPosition(target = station.latLng, zoom = 13f)
+            getTidesForStation(station.id, userInitiated = true)
         }
     }
 
@@ -361,7 +374,7 @@ class MapViewModel(
         return earthRadius * c
     }
 
-    private fun getTidesForStation(stationId: String) {
+    private fun getTidesForStation(stationId: String, userInitiated: Boolean) {
         val requestId = startStationDetailRequest(stationId)
         val station = getStationForId(stationId)
 
@@ -379,6 +392,8 @@ class MapViewModel(
         updateViewState {
             copy(
                 listOfTideDays = placeholderCards.toImmutableList(),
+                stationDetailPresentationId = requestId,
+                marineConditionsViewed = false,
                 selectedStation = station,
                 isSelectedStationFavorite = favorites.any { it.id == stationId },
                 marineConditions = null,
@@ -389,11 +404,26 @@ class MapViewModel(
             )
         }
 
+        if (userInitiated) analytics.record(AppEvent.StationOpened)
+
         stationDetailJob = viewModelScope.launch(dispatcher.io) {
             launch { loadTidesAndWeather(stationId = stationId, requestId = requestId) }
             launch { loadMarineConditions(stationId = stationId, requestId = requestId) }
         }
     }
+
+    fun onTripPlannerOpened() = analytics.tripPlannerOpened()
+
+    fun onMarineConditionsVisible(presentationId: Long) {
+        val previous = _viewState.getAndUpdate { state ->
+            if (state.canRecordMarineView(presentationId)) state.copy(marineConditionsViewed = true) else state
+        }
+        if (previous.canRecordMarineView(presentationId)) analytics.record(AppEvent.MarineConditionsViewed)
+    }
+
+    private fun MapViewState.canRecordMarineView(presentationId: Long): Boolean =
+        stationDetailPresentationId == presentationId && !marineConditionsViewed &&
+            !showFavorites && !showSettings && !isMarineConditionsLoading && marineConditions?.hasData == true
 
     private suspend fun loadTidesAndWeather(stationId: String, requestId: Long) = coroutineScope {
         val weatherDeferred = async { noaaRepository.getWeatherForStation(stationId) }
@@ -478,9 +508,11 @@ class MapViewModel(
             return unavailableTideDays(weather)
         }
 
+        // After sunset the first daytime forecast may already be tomorrow's.
+        val forecastsByDate = weather.associateBy { it.forecastStart?.toLocalDate() }
         return tideDays.mapIndexed { index, tideDay ->
             tideDay.copy(
-                weather = weather.getOrNull(index),
+                weather = if (tideDay.dateValue != null) forecastsByDate[tideDay.dateValue] else weather.getOrNull(index),
                 isTidesLoading = false,
                 isWeatherLoading = false,
             )
@@ -492,6 +524,7 @@ class MapViewModel(
             return weather.take(7).map { forecast ->
                 TideDay(
                     date = forecast.date,
+                    dateValue = forecast.forecastStart?.toLocalDate(),
                     tides = emptyList(),
                     weather = forecast,
                     isTidesLoading = false,
@@ -528,6 +561,8 @@ class MapViewModel(
         updateViewState {
             copy(
                 listOfTideDays = null,
+                stationDetailPresentationId = null,
+                marineConditionsViewed = false,
                 marineConditions = null,
                 isMarineConditionsLoading = false,
                 selectedStation = null,
@@ -659,12 +694,12 @@ class MapViewModel(
     }
 
     private suspend fun toggleTideAlert(stationId: String) {
-        val existingAlert = viewState.value.tideAlerts.firstOrNull { it.stationId == stationId }
+        val existingAlert = tideAlertRepository.getAlertPreference(stationId)
         val shouldEnable = existingAlert?.enabled != true
         val leadTimeMinutes = existingAlert?.leadTimeMinutes ?: DEFAULT_TIDE_ALERT_LEAD_TIME_MINUTES
         val tideFilter = existingAlert?.tideFilter ?: TideAlertFilter.Both
 
-        tideAlertRepository.upsertAlertPreference(
+        val created = tideAlertRepository.upsertAlertPreference(
             stationId = stationId,
             leadTimeMinutes = leadTimeMinutes,
             tideFilter = tideFilter,
@@ -672,6 +707,7 @@ class MapViewModel(
         )
 
         if (shouldEnable) {
+            if (created) analytics.record(AppEvent.TideAlertCreated)
             tideAlertScheduler.schedule(stationId)
         } else {
             tideAlertScheduler.cancel(stationId)
@@ -709,7 +745,16 @@ class MapViewModel(
             copy(showFavorites = false)
         }
         animateCameraPosition(target = station.latLng, zoom = 13f)
-        getTidesForStation(station.id)
+        getTidesForStation(station.id, userInitiated = true)
+    }
+
+    private suspend fun openStation(stationId: String) {
+        val station = viewState.value.stationDirectory.firstOrNull { it.id == stationId } ?: return
+        updateViewState {
+            copy(showEmptyState = false, showFavorites = false, showSettings = false)
+        }
+        if (viewState.value.isMapLoaded) animateCameraPosition(target = station.latLng, zoom = 13f)
+        getTidesForStation(station.id, userInitiated = true)
     }
 
     private fun getStationForId(stationId: String): Station? {
@@ -720,6 +765,7 @@ class MapViewModel(
 
     @SuppressLint("MissingPermission")
     private suspend fun initialize(hasLocationPermission: Boolean) = coroutineScope {
+        updateViewState { copy(directoryLoading = true) }
         val stationsFetch = async(dispatcher.io) { noaaRepository.fetchAndCacheStations() }
 
         // Set initial camera position (without animation to avoid visible jump)
@@ -748,9 +794,15 @@ class MapViewModel(
         noaaRepository.getAllStations().process(
             onSuccess = { stations ->
                 allStations = stations.map { StationClusterItem(it) }
+                updateViewState {
+                    copy(stationDirectory = stations.toImmutableList(), directoryLoading = false)
+                }
             },
             onError = {
                 allStations = emptyList()
+                updateViewState {
+                    copy(stationDirectory = persistentListOf(), directoryLoading = false)
+                }
             },
         )
 
@@ -769,7 +821,7 @@ class MapViewModel(
                         0f,
                     )
                 }.join()
-                getTidesForStation(homeStation.station.id)
+                getTidesForStation(homeStation.station.id, userInitiated = false)
             }
         }
 
@@ -807,9 +859,13 @@ class MapViewModel(
         MapViewState(
             stations = persistentListOf(),
             isLoading = true,
+            stationDirectory = persistentListOf(),
+            directoryLoading = false,
             isMapLoaded = false,
             showEmptyState = false,
             listOfTideDays = null,
+            stationDetailPresentationId = null,
+            marineConditionsViewed = false,
             marineConditions = null,
             isMarineConditionsLoading = false,
             selectedStation = null,
@@ -845,10 +901,14 @@ class MapViewModel(
 
 data class MapViewState(
     val isLoading: Boolean,
+    val stationDirectory: ImmutableList<Station> = persistentListOf(),
+    val directoryLoading: Boolean,
     val isMapLoaded: Boolean,
     val showEmptyState: Boolean,
     val stations: ImmutableList<StationClusterItem>,
     val listOfTideDays: ImmutableList<TideDay>?,
+    val stationDetailPresentationId: Long?,
+    val marineConditionsViewed: Boolean,
     val marineConditions: MarineConditions?,
     val isMarineConditionsLoading: Boolean,
     val selectedStation: Station?,
@@ -877,6 +937,7 @@ sealed interface MapAction : Action {
     data object GetUserLocation : MapAction
     data class GetTidesForStation(val stationId: String) : MapAction
     data object NavigateToNearestStation : MapAction
+    data class OpenStation(val stationId: String) : MapAction
     data object ToggleFavorite : MapAction
     data class ToggleTideAlert(val stationId: String) : MapAction
     data class SetTideAlertLeadTime(val stationId: String, val leadTimeMinutes: Int) : MapAction
@@ -884,6 +945,7 @@ sealed interface MapAction : Action {
     data class SetTideUnit(val tideUnit: TideUnit) : MapAction
     data class SetTempUnit(val tempUnit: TempUnit) : MapAction
     data class SetTimeFormat(val timeFormat: TimeFormat) : MapAction
+    data class SetAnalyticsEnabled(val enabled: Boolean) : MapAction
     data class SetHomeStation(val stationId: String) : MapAction
     data object ClearHomeStation : MapAction
     data object OpenFavorites : MapAction

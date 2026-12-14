@@ -1,53 +1,62 @@
 package com.jjswigut.eventide.map.components
 
 import android.view.HapticFeedbackConstants
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.jjswigut.eventide.R
 import com.jjswigut.eventide.data.models.BuoyConditions
 import com.jjswigut.eventide.data.models.MarineConditions
@@ -64,10 +73,8 @@ import com.jjswigut.eventide.ui.components.SectionTitleText
 import com.jjswigut.eventide.ui.components.ShimmerLoading
 import com.jjswigut.eventide.ui.components.rememberEventideEntranceProgress
 import com.jjswigut.eventide.ui.components.rememberEventideMotionEnabled
-import com.jjswigut.eventide.ui.theme.BackgroundDark
-import com.jjswigut.eventide.ui.theme.Primary
-import com.jjswigut.eventide.ui.theme.PrimaryDark
 import com.jjswigut.eventide.ui.theme.PrimaryLight
+import kotlinx.coroutines.delay
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
@@ -77,14 +84,16 @@ import java.util.Locale
 private object StationInfoDesign {
     val closeButtonSize = 48.dp
     val closeIconSize = 28.dp
-    val closeButtonPadding = 12.dp
     val closeButtonCornerRadius = 12.dp
-    val closeButtonBorderWidth = 2.dp
 
     val cardSpacing = 16.dp
     val cardPadding = 16.dp
     val marinePanelCornerRadius = 12.dp
     val marinePanelPadding = 12.dp
+    val surface = Color(0xFF062D33)
+    val section = Color(0xFF103F46)
+    val muted = Color(0xFFB7D4D5)
+    val mint = Color(0xFF70E6CE)
 }
 
 @Composable
@@ -97,15 +106,31 @@ fun StationInfoRow(
     isFavorite: Boolean,
     settings: AppSettings,
     actionHandler: (Action) -> Unit,
+    onTripPlannerOpened: () -> Unit = {},
+    onMarineConditionsVisible: (() -> Unit)? = null,
 ) {
+    BackHandler { actionHandler(MapAction.CloseTides) }
+    val instant by produceState(Instant.now()) {
+        while (true) {
+            value = Instant.now()
+            delay(60_000L)
+        }
+    }
     val density = LocalDensity.current
-    val configuration = LocalConfiguration.current
-    val statusBarPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val detailScrollState = rememberScrollState()
-    val entranceProgress = rememberEventideEntranceProgress(station?.id ?: list.firstOrNull()?.date)
-    val usableScreenHeight = configuration.screenHeightDp.dp - statusBarPadding
-    val detailViewportHeight = (usableScreenHeight - 72.dp).coerceAtLeast(480.dp)
-    val tideCardHeight = usableScreenHeight * 0.72f
+    var selectedDayIndex by remember(station?.id) { mutableStateOf(0) }
+    var planning by remember(station?.id) { mutableStateOf(false) }
+    if (planning && list.isNotEmpty()) {
+        TripPlanner(
+            days = list,
+            initialDay = selectedDayIndex,
+            settings = settings,
+            onSelectDay = { selectedDayIndex = it },
+            onDismiss = { planning = false },
+        )
+    }
+    var horizontalDrag by remember { mutableStateOf(0f) }
+    val activeDayIndex = selectedDayIndex.coerceIn(0, list.lastIndex.coerceAtLeast(0))
 
     LaunchedEffect(station?.id) {
         detailScrollState.scrollTo(0)
@@ -113,18 +138,27 @@ fun StationInfoRow(
 
     Column(
         modifier = modifier
-            .padding(top = statusBarPadding)
-            .graphicsLayer {
-                alpha = entranceProgress
-                scaleX = DETAIL_MIN_SCALE + ((1f - DETAIL_MIN_SCALE) * entranceProgress)
-                scaleY = DETAIL_MIN_SCALE + ((1f - DETAIL_MIN_SCALE) * entranceProgress)
-                translationY = with(density) { DETAIL_ENTRANCE_OFFSET.toPx() } * (1f - entranceProgress)
-            },
+            .fillMaxSize()
+            .background(StationInfoDesign.surface)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
     ) {
         Row(
-            modifier = Modifier.align(Alignment.End),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, top = 8.dp, end = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            station?.let {
+            Text(
+                modifier = Modifier.weight(1f),
+                text = station?.name ?: "Tide station",
+                color = Color.White,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (station != null) {
                 FavoriteButton(
                     isFavorite = isFavorite,
                     onClick = { actionHandler(MapAction.ToggleFavorite) },
@@ -137,18 +171,74 @@ fun StationInfoRow(
 
         Column(
             modifier = Modifier
-                .height(detailViewportHeight)
-                .verticalScroll(detailScrollState),
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(detailScrollState)
+                .padding(bottom = 16.dp),
         ) {
-            TideCardList(
-                list = list,
-                settings = settings,
-                cardHeight = tideCardHeight,
-            )
+            val selectedDay = list.getOrNull(activeDayIndex)
+            ActiveWarnings(marineConditions)
+            selectedDay?.cachedAt?.let { saved ->
+                Text(
+                    text = "Saved tide predictions · ${saved.shortUtcLabel()} UTC",
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    color = Color(0xFFFFD166),
+                    fontSize = 14.sp,
+                )
+            }
+            if (list.size > 1) {
+                DaySelector(list, activeDayIndex) { selectedDayIndex = it }
+            }
+            selectedDay?.let { day ->
+                val progress = rememberEventideEntranceProgress(activeDayIndex)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .graphicsLayer {
+                            alpha = 0.65f + 0.35f * progress
+                            translationY = 8.dp.toPx() * (1f - progress)
+                        }
+                        .pointerInput(list.size, activeDayIndex) {
+                            detectHorizontalDragGestures(
+                                onHorizontalDrag = { _, amount -> horizontalDrag += amount },
+                                onDragEnd = {
+                                    val threshold = with(density) { 48.dp.toPx() }
+                                    if (horizontalDrag < -threshold) selectedDayIndex = (activeDayIndex + 1).coerceAtMost(list.lastIndex)
+                                    if (horizontalDrag > threshold) selectedDayIndex = (activeDayIndex - 1).coerceAtLeast(0)
+                                    horizontalDrag = 0f
+                                },
+                                onDragCancel = { horizontalDrag = 0f },
+                            )
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    TideCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        day = day,
+                        followingDay = list.getOrNull(activeDayIndex + 1),
+                        onCompare = if (list.size > 1 && !day.isTidesLoading) {
+                            (
+                                {
+                                    planning = true
+                                    onTripPlannerOpened()
+                                }
+                                )
+                        } else {
+                            null
+                        },
+                        instant = instant,
+                        snapshot = { CurrentBuoySnapshot(marineConditions?.buoy, instant) },
+                        settings = settings,
+                    )
+                }
+            }
 
             MarineSummary(
+                now = instant,
                 marineConditions = marineConditions,
                 isLoading = isMarineConditionsLoading,
+                onDataVisible = if (planning) null else onMarineConditionsVisible,
             )
 
             Spacer(Modifier.height(StationInfoDesign.cardSpacing))
@@ -157,23 +247,102 @@ fun StationInfoRow(
 }
 
 @Composable
-private fun MarineSummary(
-    marineConditions: MarineConditions?,
-    isLoading: Boolean,
-) {
-    val boxWidth = LocalConfiguration.current.screenWidthDp - 48
+private fun DaySelector(days: List<TideDay>, selectedIndex: Int, onSelect: (Int) -> Unit) {
+    val state = rememberLazyListState()
+    LaunchedEffect(selectedIndex) {
+        if (days.isNotEmpty() && state.layoutInfo.visibleItemsInfo.none { it.index == selectedIndex && it.offset >= 0 && it.offset + it.size <= state.layoutInfo.viewportEndOffset }) {
+            state.scrollToItem(selectedIndex)
+        }
+    }
+    LazyRow(
+        state = state,
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        itemsIndexed(days) { index, day ->
+            val selected = index == selectedIndex
+            Column(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (selected) StationInfoDesign.mint else StationInfoDesign.section)
+                    .selectable(selected = selected, role = Role.Tab) { onSelect(index) }
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = day.dateValue?.format(DateTimeFormatter.ofPattern("EEE", Locale.US)) ?: day.date.take(3),
+                    color = if (selected) StationInfoDesign.surface else StationInfoDesign.muted,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+                Text(
+                    text = day.dateValue?.format(DateTimeFormatter.ofPattern("MMM d", Locale.US)) ?: day.date,
+                    color = if (selected) StationInfoDesign.surface else Color.White,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
 
+@Composable
+private fun ActiveWarnings(conditions: MarineConditions?) {
+    val alerts = conditions?.alerts.orEmpty()
+    if (alerts.isEmpty()) return
     Column(
         modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .background(Color(0xFF493718), RoundedCornerShape(10.dp))
+            .padding(12.dp),
+    ) {
+        alerts.forEach { alert ->
+            Text("${alert.event}: ${alert.severity}", color = Color(0xFFFFD166), fontWeight = FontWeight.Bold)
+            BodyText(text = alert.headline, color = Color.White)
+            BodyText(text = alert.sourceAttribution(), color = StationInfoDesign.muted)
+        }
+    }
+}
+
+@Composable
+private fun CurrentBuoySnapshot(buoy: BuoyConditions?, now: Instant) {
+    if (buoy == null || (buoy.wind == null && buoy.waveHeight == null && buoy.waterTemperature == null)) return
+    val age = buoy.observedAt?.let { Duration.between(it, now) }
+    val fresh = age != null && !age.isNegative && age <= BUOY_STALE_AFTER
+    val distance = String.format(Locale.US, "%.0f mi", buoy.distanceMiles)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Buoy observations · $distance", color = StationInfoDesign.muted, fontSize = 14.sp)
+        if (fresh) {
+            buoy.wind?.let { Text("Wind  $it", color = Color.White, fontWeight = FontWeight.SemiBold) }
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                buoy.waveHeight?.let { Text("Waves  $it", color = Color.White, modifier = Modifier.weight(1f)) }
+                buoy.waterTemperature?.let { Text("Water  $it", color = Color.White, modifier = Modifier.weight(1f)) }
+            }
+            Text(buoy.observedAt.marineFreshnessLabel(now, BUOY_STALE_AFTER).orEmpty(), color = StationInfoDesign.muted, fontSize = 12.sp)
+        } else {
+            Text("No recent readings", color = Color(0xFFFFD166), fontSize = 14.sp)
+        }
+    }
+}
+
+@Composable
+private fun MarineSummary(
+    now: Instant,
+    marineConditions: MarineConditions?,
+    isLoading: Boolean,
+    onDataVisible: (() -> Unit)?,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
             .padding(
-                start = StationInfoDesign.cardPadding,
-                end = StationInfoDesign.cardPadding,
-                top = StationInfoDesign.cardSpacing,
-                bottom = StationInfoDesign.cardSpacing,
+                horizontal = StationInfoDesign.cardPadding,
+                vertical = StationInfoDesign.cardSpacing,
             )
-            .width(boxWidth.dp)
             .background(
-                color = BackgroundDark.copy(alpha = 0.85f),
+                color = StationInfoDesign.section,
                 shape = RoundedCornerShape(StationInfoDesign.marinePanelCornerRadius),
             )
             .border(
@@ -206,16 +375,46 @@ private fun MarineSummary(
             }
 
             else -> {
-                MarineConditionsContent(marineConditions)
+                var visible by remember { mutableStateOf(false) }
+                val callback by rememberUpdatedState(onDataVisible)
+                val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+                val minVisibleHeight = with(LocalDensity.current) { 24.dp.toPx() }
+
+                LaunchedEffect(visible, lifecycleState, onDataVisible != null) {
+                    if (visible && lifecycleState == Lifecycle.State.RESUMED) {
+                        callback?.invoke()
+                    }
+                }
+
+                val dataModifier = if (onDataVisible != null) {
+                    // The window bounds are clipped by the scroll viewport, not just the screen.
+                    Modifier.onGloballyPositioned { coordinates ->
+                        val bounds = coordinates.boundsInWindow()
+                        visible = bounds.width > 0f &&
+                            bounds.height >= minOf(minVisibleHeight, coordinates.size.height.toFloat())
+                    }
+                } else {
+                    Modifier
+                }
+                Column(dataModifier) {
+                    MarineConditionsContent(marineConditions, now)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun MarineConditionsContent(conditions: MarineConditions) {
-    val now = remember(conditions) { Instant.now() }
+private fun MarineConditionsContent(conditions: MarineConditions, now: Instant) {
     var hasPreviousSection = false
+
+    if (!conditions.hasData) {
+        BodyText(
+            modifier = Modifier.padding(top = 8.dp),
+            text = "No marine observations or alerts are currently available.",
+            color = StationInfoDesign.muted,
+        )
+    }
 
     conditions.alerts.firstOrNull()?.let { alert ->
         Text(
@@ -447,31 +646,10 @@ private fun HeaderButton(
     onClick: () -> Unit,
 ) {
     val view = LocalView.current
-    val gradientBrush = Brush.radialGradient(
-        colors = listOf(
-            PrimaryLight,
-            Primary,
-            PrimaryDark,
-        ),
-    )
-
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .padding(
-                bottom = StationInfoDesign.closeButtonPadding,
-                end = StationInfoDesign.closeButtonPadding,
-            )
             .size(StationInfoDesign.closeButtonSize)
-            .background(
-                brush = gradientBrush,
-                shape = RoundedCornerShape(StationInfoDesign.closeButtonCornerRadius),
-            )
-            .border(
-                width = StationInfoDesign.closeButtonBorderWidth,
-                color = Color.White.copy(alpha = 0.5f),
-                shape = RoundedCornerShape(StationInfoDesign.closeButtonCornerRadius),
-            )
             .clip(shape = RoundedCornerShape(StationInfoDesign.closeButtonCornerRadius))
             .clickable(role = Role.Button) {
                 if (hapticFeedback) {
@@ -480,36 +658,11 @@ private fun HeaderButton(
                 onClick()
             },
     ) {
-        Image(
+        Icon(
+            tint = if (iconRes == R.drawable.star_filled) StationInfoDesign.mint else Color.White,
             painter = painterResource(id = iconRes),
             contentDescription = contentDescription,
             modifier = Modifier.size(StationInfoDesign.closeIconSize),
         )
-    }
-}
-
-private val DETAIL_ENTRANCE_OFFSET = 22.dp
-private const val DETAIL_MIN_SCALE = 0.965f
-
-@Composable
-private fun TideCardList(
-    list: List<TideDay>,
-    settings: AppSettings,
-    cardHeight: Dp,
-) {
-    LazyRow(
-        contentPadding = PaddingValues(
-            start = StationInfoDesign.cardPadding,
-            end = StationInfoDesign.cardPadding,
-        ),
-        horizontalArrangement = Arrangement.spacedBy(StationInfoDesign.cardSpacing),
-    ) {
-        items(list) { day ->
-            TideCard(
-                modifier = Modifier.height(cardHeight),
-                day = day,
-                settings = settings,
-            )
-        }
     }
 }

@@ -1,10 +1,12 @@
 package com.jjswigut.eventide.settings
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.jjswigut.eventide.widget.HomeTideWidget
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -16,6 +18,7 @@ class SettingsRepositoryImpl(
     context: Context,
 ) : SettingsRepository {
     private val dataStore = context.applicationContext.settingsDataStore
+    private val appContext = context.applicationContext
 
     override val settings: Flow<AppSettings> = dataStore.data
         .catch { exception ->
@@ -31,6 +34,7 @@ class SettingsRepositoryImpl(
                 tempUnit = preferences[TEMP_UNIT_KEY]?.toTempUnit() ?: TempUnit.Fahrenheit,
                 timeFormat = preferences[TIME_FORMAT_KEY]?.toTimeFormat() ?: TimeFormat.TwelveHour,
                 homeStationId = preferences[HOME_STATION_ID_KEY],
+                analyticsEnabled = preferences[ANALYTICS_ENABLED_KEY] ?: false,
             )
         }
 
@@ -38,6 +42,7 @@ class SettingsRepositoryImpl(
         dataStore.edit { preferences ->
             preferences[TIDE_UNIT_KEY] = tideUnit.storageValue
         }
+        HomeTideWidget.refresh(appContext)
     }
 
     override suspend fun setTempUnit(tempUnit: TempUnit) {
@@ -50,6 +55,7 @@ class SettingsRepositoryImpl(
         dataStore.edit { preferences ->
             preferences[TIME_FORMAT_KEY] = timeFormat.storageValue
         }
+        HomeTideWidget.refresh(appContext)
     }
 
     override suspend fun setHomeStationId(stationId: String?) {
@@ -60,6 +66,13 @@ class SettingsRepositoryImpl(
                 preferences[HOME_STATION_ID_KEY] = stationId
             }
         }
+        HomeTideWidget.refresh(appContext)
+    }
+
+    override suspend fun setAnalyticsEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[ANALYTICS_ENABLED_KEY] = enabled
+        }
     }
 
     companion object {
@@ -67,5 +80,6 @@ class SettingsRepositoryImpl(
         private val TEMP_UNIT_KEY = stringPreferencesKey("temp_unit")
         private val TIME_FORMAT_KEY = stringPreferencesKey("time_format")
         private val HOME_STATION_ID_KEY = stringPreferencesKey("home_station_id")
+        private val ANALYTICS_ENABLED_KEY = booleanPreferencesKey("analytics_enabled")
     }
 }

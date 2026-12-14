@@ -14,10 +14,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +66,7 @@ fun SettingsPanel(
     onTideUnitSelected: (TideUnit) -> Unit,
     onTempUnitSelected: (TempUnit) -> Unit,
     onTimeFormatSelected: (TimeFormat) -> Unit,
+    onAnalyticsEnabledChanged: (Boolean) -> Unit,
     onClearHomeStation: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -126,6 +130,8 @@ fun SettingsPanel(
                 ClosePanelButton(onClick = onClose)
             }
 
+            AnalyticsPreference(settings.analyticsEnabled, onAnalyticsEnabledChanged)
+
             Text(
                 text = "Independent app - not affiliated with or endorsed by any government entity. Official sources are linked below.",
                 color = SecondaryLight,
@@ -188,6 +194,42 @@ fun SettingsPanel(
             }
 
             GovernmentDataSourcesSection()
+        }
+    }
+}
+
+@Composable
+private fun AnalyticsPreference(enabled: Boolean, onEnabledChanged: (Boolean) -> Unit) {
+    val uriHandler = LocalUriHandler.current
+
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .toggleable(value = enabled, role = Role.Switch, onValueChange = onEnabledChanged),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Usage analytics",
+                    color = LightText,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    text = "Optional. Share app usage and an app-instance ID with Google to improve Eventide. Not used for ads.",
+                    color = SecondaryLight,
+                    fontSize = 12.sp,
+                )
+            }
+            Switch(checked = enabled, onCheckedChange = null)
+        }
+        TextButton(
+            onClick = { uriHandler.openUri("https://github.com/JJSwigut/Eventide/blob/main/Privacy_Policy.md") },
+        ) {
+            Text(text = "Privacy policy", color = SecondaryLight, fontSize = 12.sp)
         }
     }
 }
