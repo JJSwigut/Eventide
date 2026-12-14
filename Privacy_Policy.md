@@ -1,6 +1,6 @@
 # Privacy Policy
 
-_Last updated: December 6, 2026_
+_Last updated: December 13, 2026_
 
 Eventide is a tide and marine-conditions Android app. This policy describes what the app stores on your device, what it sends to third-party services, and what the developer does not collect.
 
@@ -12,7 +12,7 @@ Eventide does not send personal data to developer-operated servers. The develope
 
 Usage analytics is off by default. You can turn it on or off at any time under **Settings & sources > Usage analytics**. Eventide works the same with analytics off. Turning it off stops collection on that device; it does not delete data already sent to Google.
 
-When enabled, Eventide uses Google Analytics for Firebase to understand use of station details, marine conditions, map overlays, and tide alerts. Eventide sends only which of these actions occurred and, for an enabled overlay, whether it was radar, weather, or clouds. The custom events do not contain station names or IDs, device or station coordinates, IP addresses, account IDs, or other user-entered information. Eventide does not provide your device or selected station location to Firebase Analytics.
+When enabled, Eventide uses Google Analytics for Firebase to understand when you open a station, view marine conditions, enable a map overlay, create a tide alert, open the trip planner, or add the first Eventide home screen widget. For these custom events, Eventide sends only which action occurred and, for an enabled overlay, whether it was radar, weather, or clouds. The custom events do not contain station names or IDs, device or station coordinates, IP addresses, account IDs, or other user-entered information. Eventide does not provide your device or selected station location to Firebase Analytics.
 
 Google's SDK can collect an app-instance identifier, device and app information, and automatic usage signals such as sessions and app engagement. Eventide disables automatic screen reporting, Android Advertising ID collection, and consent for advertising storage, advertising user data, and ad personalization. Google Analytics may infer approximate geography, such as country or region, from the network IP address of an analytics request, even when granular location and device data collection is disabled. This is separate from the location permission used by the map. See [Google's explanation of how it uses data from apps that use its services](https://policies.google.com/technologies/partner-sites).
 
@@ -21,10 +21,14 @@ Google's SDK can collect an app-instance identifier, device and app information,
 Eventide stores app data locally on your device so the app can work between launches. This can include:
 
 - Cached NOAA tide station metadata and a last-updated timestamp.
+- Recent tide predictions and their download times for use when a refresh fails.
+- Your usage analytics preference.
 - Favorite stations, home station, tide-alert preferences, and display settings.
 - Android system scheduling data needed for tide alert notifications.
 
 You can remove this local data by clearing Eventide's app data or uninstalling the app.
+
+If you add the home screen widget, your home station and its tide information can appear on your device's home screen. The widget periodically requests updated tide and forecast information for that station.
 
 ## Location and Station Coordinates
 
@@ -42,6 +46,7 @@ Eventide currently uses:
 - National Weather Service / weather.gov for forecasts, active alerts, and weather map layers.
 - National Data Buoy Center for active buoy metadata and nearby buoy readings.
 - NOAA nowCOAST for radar and satellite/cloud map overlays.
+- Google Analytics for Firebase for optional usage measurement.
 - Google Maps and Google Play services for map display and Android location services.
 
 These services are governed by their own privacy practices and network logging policies.

@@ -4,9 +4,15 @@ import android.os.Bundle
 import com.google.firebase.analytics.FirebaseAnalytics
 import com.google.firebase.analytics.FirebaseAnalytics.ConsentStatus
 import com.google.firebase.analytics.FirebaseAnalytics.ConsentType
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 
 fun interface EventideAnalytics {
     fun record(event: AppEvent)
+
+    fun tripPlannerOpened() = record(AppEvent.TripPlannerOpened)
+
+    fun homeWidgetAdded() = record(AppEvent.HomeWidgetAdded)
 }
 
 // No caller-provided strings, identifiers, or location can cross this boundary.
@@ -17,10 +23,17 @@ enum class AppEvent(val eventName: String, val overlayType: String? = null) {
     WeatherEnabled("overlay_enabled", "weather"),
     CloudsEnabled("overlay_enabled", "clouds"),
     TideAlertCreated("tide_alert_created"),
+    TripPlannerOpened("trip_planner_opened"),
+    HomeWidgetAdded("home_widget_added"),
 }
 
 class FirebaseEventideAnalytics(private val firebase: FirebaseAnalytics) : EventideAnalytics {
     private var enabled = false
+    private val initialConsent = CompletableDeferred<Boolean>()
+
+    suspend fun recordWidgetAdoption() {
+        if (initialConsent.isCompleted || withTimeoutOrNull(3000) { initialConsent.await() } == true) homeWidgetAdded()
+    }
 
     @Synchronized
     fun setCollectionEnabled(allow: Boolean) {
@@ -40,6 +53,7 @@ class FirebaseEventideAnalytics(private val firebase: FirebaseAnalytics) : Event
             firebase.setAnalyticsCollectionEnabled(true)
             enabled = true
         }
+        initialConsent.complete(allow)
     }
 
     @Synchronized

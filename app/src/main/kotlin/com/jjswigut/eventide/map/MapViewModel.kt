@@ -36,6 +36,7 @@ import com.jjswigut.eventide.map.MapAction.NavigateToNearestStation
 import com.jjswigut.eventide.map.MapAction.OpenFavorite
 import com.jjswigut.eventide.map.MapAction.OpenFavorites
 import com.jjswigut.eventide.map.MapAction.OpenSettings
+import com.jjswigut.eventide.map.MapAction.OpenStation
 import com.jjswigut.eventide.map.MapAction.SetAnalyticsEnabled
 import com.jjswigut.eventide.map.MapAction.SetHomeStation
 import com.jjswigut.eventide.map.MapAction.SetTempUnit
@@ -176,6 +177,9 @@ class MapViewModel(
                 }
                 is NavigateToNearestStation -> {
                     navigateToNearestStation()
+                }
+                is OpenStation -> {
+                    openStation(action.stationId)
                 }
                 is ToggleFavorite -> {
                     toggleFavorite()
@@ -343,18 +347,16 @@ class MapViewModel(
 
     private suspend fun navigateToNearestStation() {
         val currentLocation = cameraState.position.target
-        val nearest = allStations.minByOrNull { station ->
-            distanceBetween(currentLocation, station.position)
+        val nearest = viewState.value.stationDirectory.minByOrNull { station ->
+            distanceBetween(currentLocation, station.latLng)
         }
 
         nearest?.let { station ->
-            // Dismiss empty state first
             updateViewState {
                 copy(showEmptyState = false)
             }
-
-            // Animate to the station (without opening tides)
-            animateCameraPosition(target = station.position, zoom = 13f)
+            animateCameraPosition(target = station.latLng, zoom = 13f)
+            getTidesForStation(station.id, userInitiated = true)
         }
     }
 
@@ -409,6 +411,8 @@ class MapViewModel(
             launch { loadMarineConditions(stationId = stationId, requestId = requestId) }
         }
     }
+
+    fun onTripPlannerOpened() = analytics.tripPlannerOpened()
 
     fun onMarineConditionsVisible(presentationId: Long) {
         val previous = _viewState.getAndUpdate { state ->
@@ -504,9 +508,11 @@ class MapViewModel(
             return unavailableTideDays(weather)
         }
 
+        // After sunset the first daytime forecast may already be tomorrow's.
+        val forecastsByDate = weather.associateBy { it.forecastStart?.toLocalDate() }
         return tideDays.mapIndexed { index, tideDay ->
             tideDay.copy(
-                weather = weather.getOrNull(index),
+                weather = if (tideDay.dateValue != null) forecastsByDate[tideDay.dateValue] else weather.getOrNull(index),
                 isTidesLoading = false,
                 isWeatherLoading = false,
             )
@@ -518,6 +524,7 @@ class MapViewModel(
             return weather.take(7).map { forecast ->
                 TideDay(
                     date = forecast.date,
+                    dateValue = forecast.forecastStart?.toLocalDate(),
                     tides = emptyList(),
                     weather = forecast,
                     isTidesLoading = false,
@@ -741,6 +748,15 @@ class MapViewModel(
         getTidesForStation(station.id, userInitiated = true)
     }
 
+    private suspend fun openStation(stationId: String) {
+        val station = viewState.value.stationDirectory.firstOrNull { it.id == stationId } ?: return
+        updateViewState {
+            copy(showEmptyState = false, showFavorites = false, showSettings = false)
+        }
+        if (viewState.value.isMapLoaded) animateCameraPosition(target = station.latLng, zoom = 13f)
+        getTidesForStation(station.id, userInitiated = true)
+    }
+
     private fun getStationForId(stationId: String): Station? {
         return viewState.value.stations.firstOrNull { it.station.id == stationId }?.station
             ?: allStations.firstOrNull { it.station.id == stationId }?.station
@@ -749,6 +765,7 @@ class MapViewModel(
 
     @SuppressLint("MissingPermission")
     private suspend fun initialize(hasLocationPermission: Boolean) = coroutineScope {
+        updateViewState { copy(directoryLoading = true) }
         val stationsFetch = async(dispatcher.io) { noaaRepository.fetchAndCacheStations() }
 
         // Set initial camera position (without animation to avoid visible jump)
@@ -777,9 +794,15 @@ class MapViewModel(
         noaaRepository.getAllStations().process(
             onSuccess = { stations ->
                 allStations = stations.map { StationClusterItem(it) }
+                updateViewState {
+                    copy(stationDirectory = stations.toImmutableList(), directoryLoading = false)
+                }
             },
             onError = {
                 allStations = emptyList()
+                updateViewState {
+                    copy(stationDirectory = persistentListOf(), directoryLoading = false)
+                }
             },
         )
 
@@ -836,6 +859,8 @@ class MapViewModel(
         MapViewState(
             stations = persistentListOf(),
             isLoading = true,
+            stationDirectory = persistentListOf(),
+            directoryLoading = false,
             isMapLoaded = false,
             showEmptyState = false,
             listOfTideDays = null,
@@ -876,6 +901,8 @@ class MapViewModel(
 
 data class MapViewState(
     val isLoading: Boolean,
+    val stationDirectory: ImmutableList<Station> = persistentListOf(),
+    val directoryLoading: Boolean,
     val isMapLoaded: Boolean,
     val showEmptyState: Boolean,
     val stations: ImmutableList<StationClusterItem>,
@@ -910,6 +937,7 @@ sealed interface MapAction : Action {
     data object GetUserLocation : MapAction
     data class GetTidesForStation(val stationId: String) : MapAction
     data object NavigateToNearestStation : MapAction
+    data class OpenStation(val stationId: String) : MapAction
     data object ToggleFavorite : MapAction
     data class ToggleTideAlert(val stationId: String) : MapAction
     data class SetTideAlertLeadTime(val stationId: String, val leadTimeMinutes: Int) : MapAction

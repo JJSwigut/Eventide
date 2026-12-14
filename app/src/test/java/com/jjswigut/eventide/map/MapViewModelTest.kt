@@ -130,6 +130,28 @@ class MapViewModelTest {
     }
 
     @Test
+    fun `first daytime forecast after sunset belongs to tomorrow`() = runTest(testDispatcher) {
+        val repository = FakeNoaaRepository()
+        val viewModel = viewModel(repository)
+        val start = java.time.OffsetDateTime.parse("2026-12-14T06:00:00-08:00")
+        val tomorrow = start.toLocalDate()
+        val forecast = weather("Monday").copy(forecastStart = start)
+        val days = listOf(
+            tideDay("Sunday").copy(dateValue = tomorrow.minusDays(1)),
+            tideDay("Monday").copy(dateValue = tomorrow),
+        )
+        viewModel.handleAction(MapAction.GetTidesForStation("A"))
+        advanceUntilIdle()
+        repository.completeTides("A", Either.success(days))
+        repository.completeWeather("A", Either.success(listOf(forecast)))
+        repository.completeMarine("A", Either.failure(UnknownError()))
+        advanceUntilIdle()
+        val result = requireNotNull(viewModel.viewState.value.listOfTideDays)
+        assertNull(result.first().weather)
+        assertEquals(forecast, result.last().weather)
+    }
+
+    @Test
     fun `weather failure keeps successful tides and clears weather loading`() = runTest(testDispatcher) {
         val repository = FakeNoaaRepository()
         val viewModel = viewModel(repository)
@@ -225,6 +247,34 @@ class MapViewModelTest {
         )
     }
 
+    @Test
+    fun `initialization publishes full station directory and open station resolves by id`() = runTest(testDispatcher) {
+        val station = Station("outside", com.google.android.gms.maps.model.LatLng(41.0, -72.0), "Outside", "RI")
+        val repository = FakeNoaaRepository(allStations = listOf(station))
+        val viewModel = viewModel(repository)
+
+        viewModel.handleAction(MapAction.Initialize(hasLocationPermission = false))
+        advanceUntilIdle()
+
+        assertEquals(listOf(station), viewModel.viewState.value.stationDirectory)
+        assertFalse(viewModel.viewState.value.directoryLoading)
+
+        viewModel.handleAction(MapAction.OpenStation(station.id))
+        advanceUntilIdle()
+        assertEquals(station, viewModel.viewState.value.selectedStation)
+    }
+
+    @Test
+    fun `initialization failure clears directory and loading state`() = runTest(testDispatcher) {
+        val viewModel = viewModel(FakeNoaaRepository(stationResult = Either.failure(UnknownError())))
+
+        viewModel.handleAction(MapAction.Initialize(hasLocationPermission = false))
+        advanceUntilIdle()
+
+        assertTrue(viewModel.viewState.value.stationDirectory.isEmpty())
+        assertFalse(viewModel.viewState.value.directoryLoading)
+    }
+
     private fun viewModel(repository: FakeNoaaRepository, events: MutableList<AppEvent> = mutableListOf()): MapViewModel {
         return MapViewModel(
             noaaRepository = repository,
@@ -279,14 +329,18 @@ private class TestDispatcherProvider(
     override val default: CoroutineDispatcher = dispatcher
 }
 
-private class FakeNoaaRepository : NoaaRepository {
+private class FakeNoaaRepository(
+    private val allStations: List<Station> = emptyList(),
+    private val stationResult: Either<List<Station>, GenericError>? = null,
+) : NoaaRepository {
     private val tides = mutableMapOf<String, CompletableDeferred<Either<List<TideDay>, GenericError>>>()
     private val weather = mutableMapOf<String, CompletableDeferred<Either<List<Weather>, GenericError>>>()
     private val marine = mutableMapOf<String, CompletableDeferred<Either<MarineConditions, GenericError>>>()
 
     override suspend fun fetchAndCacheStations() = Unit
 
-    override suspend fun getAllStations(): Either<List<Station>, GenericError> = Either.success(emptyList())
+    override suspend fun getAllStations(): Either<List<Station>, GenericError> =
+        stationResult ?: Either.success(allStations)
 
     override suspend fun getStationsWithinBounds(bounds: LatLngBounds): Either<List<Station>, GenericError> =
         Either.success(emptyList())
