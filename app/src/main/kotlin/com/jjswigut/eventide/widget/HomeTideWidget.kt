@@ -13,9 +13,28 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.jjswigut.eventide.MainActivity
 import com.jjswigut.eventide.R
+import com.jjswigut.eventide.analytics.FirebaseEventideAnalytics
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import org.koin.core.component.KoinComponent
+import org.koin.core.component.inject
 import java.util.concurrent.TimeUnit
 
-class HomeTideWidget : AppWidgetProvider() {
+class HomeTideWidget : AppWidgetProvider(), KoinComponent {
+    private val analytics: FirebaseEventideAnalytics by inject()
+
+    override fun onEnabled(context: Context) {
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                analytics.recordWidgetAdoption()
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
         ensurePeriodicRefresh(context)
         refresh(context)

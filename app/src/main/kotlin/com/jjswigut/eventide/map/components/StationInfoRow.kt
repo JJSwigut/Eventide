@@ -32,10 +32,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +45,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -51,6 +55,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.jjswigut.eventide.R
 import com.jjswigut.eventide.data.models.BuoyConditions
 import com.jjswigut.eventide.data.models.MarineConditions
@@ -100,6 +106,8 @@ fun StationInfoRow(
     isFavorite: Boolean,
     settings: AppSettings,
     actionHandler: (Action) -> Unit,
+    onTripPlannerOpened: () -> Unit = {},
+    onMarineConditionsVisible: (() -> Unit)? = null,
 ) {
     BackHandler { actionHandler(MapAction.CloseTides) }
     val instant by produceState(Instant.now()) {
@@ -209,7 +217,16 @@ fun StationInfoRow(
                         modifier = Modifier.fillMaxWidth(),
                         day = day,
                         followingDay = list.getOrNull(activeDayIndex + 1),
-                        onCompare = if (list.size > 1 && !day.isTidesLoading) ({ planning = true }) else null,
+                        onCompare = if (list.size > 1 && !day.isTidesLoading) {
+                            (
+                                {
+                                    planning = true
+                                    onTripPlannerOpened()
+                                }
+                                )
+                        } else {
+                            null
+                        },
                         instant = instant,
                         snapshot = { CurrentBuoySnapshot(marineConditions?.buoy, instant) },
                         settings = settings,
@@ -221,6 +238,7 @@ fun StationInfoRow(
                 now = instant,
                 marineConditions = marineConditions,
                 isLoading = isMarineConditionsLoading,
+                onDataVisible = if (planning) null else onMarineConditionsVisible,
             )
 
             Spacer(Modifier.height(StationInfoDesign.cardSpacing))
@@ -314,6 +332,7 @@ private fun MarineSummary(
     now: Instant,
     marineConditions: MarineConditions?,
     isLoading: Boolean,
+    onDataVisible: (() -> Unit)?,
 ) {
     Column(
         modifier = Modifier
@@ -356,7 +375,30 @@ private fun MarineSummary(
             }
 
             else -> {
-                MarineConditionsContent(marineConditions, now)
+                var visible by remember { mutableStateOf(false) }
+                val callback by rememberUpdatedState(onDataVisible)
+                val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+                val minVisibleHeight = with(LocalDensity.current) { 24.dp.toPx() }
+
+                LaunchedEffect(visible, lifecycleState, onDataVisible != null) {
+                    if (visible && lifecycleState == Lifecycle.State.RESUMED) {
+                        callback?.invoke()
+                    }
+                }
+
+                val dataModifier = if (onDataVisible != null) {
+                    // The window bounds are clipped by the scroll viewport, not just the screen.
+                    Modifier.onGloballyPositioned { coordinates ->
+                        val bounds = coordinates.boundsInWindow()
+                        visible = bounds.width > 0f &&
+                            bounds.height >= minOf(minVisibleHeight, coordinates.size.height.toFloat())
+                    }
+                } else {
+                    Modifier
+                }
+                Column(dataModifier) {
+                    MarineConditionsContent(marineConditions, now)
+                }
             }
         }
     }
