@@ -1,5 +1,6 @@
 package com.jjswigut.eventide.map
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.util.LruCache
 import androidx.compose.runtime.Composable
@@ -90,16 +91,25 @@ internal fun canReuseClusters(previous: CameraPosition, current: CameraPosition)
 
 private class StationRenderer(
     context: Context,
-    map: GoogleMap,
+    private val map: GoogleMap,
     manager: ClusterManager<StationClusterItem>,
 ) : DefaultClusterRenderer<StationClusterItem>(context, map, manager) {
     private val pins = MapPins(context)
     private val counts = LruCache<Int, BitmapDescriptor>(48)
     private val labels = LruCache<String, BitmapDescriptor>(64)
 
+    private var lastZoom: Float? = null
+
     init {
-        // Avoid driving one animation per marker while the map camera is already animating.
-        setAnimation(false)
+        setAnimationDuration(190L)
+    }
+
+    override fun onClustersChanged(clusters: Set<Cluster<StationClusterItem>>) {
+        // Animate splits and joins after zooming, not initial load or buffered pans.
+        val zoom = map.cameraPosition.zoom
+        setAnimation(lastZoom != null && lastZoom != zoom && ValueAnimator.areAnimatorsEnabled())
+        lastZoom = zoom
+        super.onClustersChanged(clusters)
     }
 
     override fun shouldRenderAsCluster(cluster: Cluster<StationClusterItem>) = cluster.size >= 2

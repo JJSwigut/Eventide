@@ -3,9 +3,7 @@ package com.jjswigut.eventide.ui.components
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
@@ -51,9 +49,9 @@ fun MenuButton(
 ) {
     val motionEnabled = rememberEventideMotionEnabled()
     val mainButtonSize = 58.dp
-    val menuButtonSize = 48.dp
+    val menuButtonSize = 56.dp
     val spacing = 10.dp
-    val containerSize = mainButtonSize + calculateMaxExtension(menuButtons.size, mainButtonSize, spacing)
+    val containerSize = mainButtonSize + calculateMaxExtension(menuButtons.size, menuButtonSize, spacing)
     val expansionTransition = updateTransition(targetState = expanded, label = "Menu expansion")
 
     Box(
@@ -68,13 +66,9 @@ fun MenuButton(
         menuButtons.forEachIndexed { index, menuButton ->
             val animatedProgress = expansionTransition.animateFloat(
                 transitionSpec = {
-                    spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = if (targetState) {
-                            Spring.StiffnessMediumLow
-                        } else {
-                            Spring.StiffnessMedium
-                        },
+                    tween(
+                        durationMillis = if (motionEnabled) 190 else 0,
+                        delayMillis = if (motionEnabled && targetState) index * 35 else 0,
                     )
                 },
                 label = "Menu option $index progress",
@@ -89,7 +83,7 @@ fun MenuButton(
                 0f
             }
             val angle = menuButtonAngle(index, menuButtons.size)
-            val scale = 0.8f + (0.2f * progress)
+            val scale = 0.92f + (0.08f * progress)
 
             if (expanded || progress > 0.01f) {
                 OutsideButton(
@@ -130,6 +124,7 @@ fun MenuButton(
                     painter = painterResource(if (isExpanded) R.drawable.close_icon else centerButton.iconRes),
                     contentDescription = if (isExpanded) "Close menu" else "Open menu",
                     tint = LightText,
+                    modifier = Modifier.size(26.dp),
                 )
             }
         }
@@ -196,6 +191,7 @@ private fun OutsideButton(
             painter = painterResource(id = menuButton.iconRes),
             contentDescription = null,
             tint = iconColor.value,
+            modifier = Modifier.size(26.dp),
         )
     }
 }

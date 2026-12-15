@@ -1,6 +1,12 @@
 package com.jjswigut.eventide.map.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +29,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -66,6 +73,7 @@ import com.jjswigut.eventide.map.searchStations
 import com.jjswigut.eventide.ui.components.Action
 import com.jjswigut.eventide.ui.components.MenuButton
 import com.jjswigut.eventide.ui.components.MenuItem
+import com.jjswigut.eventide.ui.components.rememberEventideMotionEnabled
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -88,6 +96,7 @@ fun MapNavigation(state: MapViewState, onAction: (MapAction) -> Unit) {
     var query by remember { mutableStateOf("") }
     var layersExpanded by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
+    val motionEnabled = rememberEventideMotionEnabled()
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -111,106 +120,107 @@ fun MapNavigation(state: MapViewState, onAction: (MapAction) -> Unit) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = topInset + 12.dp)
-                .imePadding(),
+        AnimatedVisibility(
+            visible = !menuExpanded,
+            modifier = Modifier.align(Alignment.BottomStart),
+            enter = fadeIn(tween(if (motionEnabled) 140 else 0, delayMillis = if (motionEnabled) 150 else 0)) +
+                slideInHorizontally(tween(if (motionEnabled) 160 else 0, delayMillis = if (motionEnabled) 150 else 0)) { -it / 12 },
+            exit = fadeOut(tween(if (motionEnabled) 90 else 0)) +
+                slideOutHorizontally(tween(if (motionEnabled) 90 else 0)) { -it / 12 },
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
-                    .background(DeepTeal, RoundedCornerShape(18.dp))
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                    .navigationBarsPadding()
+                    .padding(start = 24.dp, end = if (searching) 24.dp else 100.dp, top = topInset + 12.dp, bottom = 24.dp)
+                    .imePadding(),
             ) {
                 if (searching) {
-                    Icon(painterResource(R.drawable.search_icon), null, tint = Mint, modifier = Modifier.size(48.dp).padding(13.dp))
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                        if (query.isEmpty()) Text("Find a station", color = SoftWhite.copy(alpha = .62f), fontSize = 15.sp)
-                        BasicTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-                            singleLine = true,
-                            cursorBrush = SolidColor(Mint),
-                            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                            keyboardOptions = KeyboardOptions(
-                                capitalization = KeyboardCapitalization.Words,
-                                imeAction = ImeAction.Search,
-                            ),
-                            textStyle = TextStyle(color = SoftWhite, fontSize = 15.sp),
-                        )
+                    val input = query
+                    val results by produceState<List<Station>?>(null, state.stationDirectory, input) {
+                        value = null
+                        value = withContext(Dispatchers.Default) { searchStations(state.stationDirectory, input) }
                     }
-                    ActionIcon(R.drawable.close_icon, "Close search", Modifier.size(48.dp)) {
-                        searching = false
-                        query = ""
-                        keyboard?.hide()
-                        focusManager.clearFocus()
-                    }
-                } else {
-                    Row(
+                    val matches = results
+                    Column(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clickable {
-                                searching = true
-                                layersExpanded = false
-                                menuExpanded = false
-                            }
-                            .padding(start = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .weight(1f, fill = false)
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
+                            .background(DeepTeal, RoundedCornerShape(14.dp))
+                            .padding(vertical = 8.dp),
                     ) {
-                        Icon(painterResource(R.drawable.search_icon), null, tint = Mint, modifier = Modifier.size(21.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Text("Find a station", color = SoftWhite.copy(alpha = .78f), fontSize = 15.sp)
-                    }
-                    ActionIcon(R.drawable.star_outline, "Favorites", Modifier.size(48.dp)) {
-                        layersExpanded = false
-                        menuExpanded = false
-                        onAction(MapAction.OpenFavorites)
-                    }
-                    ActionIcon(R.drawable.settings_icon, "Settings", Modifier.size(48.dp)) {
-                        layersExpanded = false
-                        menuExpanded = false
-                        onAction(MapAction.OpenSettings)
-                    }
-                }
-            }
-
-            if (searching) {
-                val input = query
-                val results by produceState<List<Station>?>(null, state.stationDirectory, input) {
-                    value = null
-                    value = withContext(Dispatchers.Default) { searchStations(state.stationDirectory, input) }
-                }
-                val matches = results
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
-                        .background(DeepTeal, RoundedCornerShape(14.dp))
-                        .padding(vertical = 8.dp),
-                ) {
-                    when {
-                        state.directoryLoading || matches == null -> Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = Mint, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
-                        }
-                        query.isBlank() -> Text("Search by station, state, or ID", color = SoftWhite.copy(alpha = .72f), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
-                        state.stationDirectory.isEmpty() -> Text("Station directory unavailable", color = SoftWhite, modifier = Modifier.padding(16.dp))
-                        matches.isEmpty() -> Text("No stations found", color = SoftWhite.copy(alpha = .72f), fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
-                        else -> LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
-                            items(matches, key = { it.id }) { station ->
-                                StationResult(station) {
-                                    keyboard?.hide()
-                                    focusManager.clearFocus()
-                                    searching = false
-                                    query = ""
-                                    onAction(MapAction.OpenStation(station.id))
+                        when {
+                            state.directoryLoading || matches == null -> Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = Mint, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                            }
+                            query.isBlank() -> Text("Search by station, state, or ID", color = SoftWhite.copy(alpha = .72f), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+                            state.stationDirectory.isEmpty() -> Text("Station directory unavailable", color = SoftWhite, modifier = Modifier.padding(16.dp))
+                            matches.isEmpty() -> Text("No stations found", color = SoftWhite.copy(alpha = .72f), fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
+                            else -> LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+                                items(matches, key = { it.id }) { station ->
+                                    StationResult(station) {
+                                        keyboard?.hide()
+                                        focusManager.clearFocus()
+                                        searching = false
+                                        query = ""
+                                        onAction(MapAction.OpenStation(station.id))
+                                    }
                                 }
                             }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = if (searching) 600.dp else 360.dp)
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .background(DeepTeal, RoundedCornerShape(18.dp))
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (searching) {
+                        Icon(painterResource(R.drawable.search_icon), null, tint = Mint, modifier = Modifier.size(48.dp).padding(13.dp))
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                            if (query.isEmpty()) Text("Find a station", color = SoftWhite.copy(alpha = .62f), fontSize = 15.sp)
+                            BasicTextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                                singleLine = true,
+                                cursorBrush = SolidColor(Mint),
+                                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Words,
+                                    imeAction = ImeAction.Search,
+                                ),
+                                textStyle = TextStyle(color = SoftWhite, fontSize = 15.sp),
+                            )
+                        }
+                        ActionIcon(R.drawable.close_icon, "Close search", Modifier.size(48.dp)) {
+                            searching = false
+                            query = ""
+                            keyboard?.hide()
+                            focusManager.clearFocus()
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clickable(enabled = !menuExpanded) {
+                                    searching = true
+                                    layersExpanded = false
+                                    menuExpanded = false
+                                }
+                                .padding(start = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(painterResource(R.drawable.search_icon), null, tint = Mint, modifier = Modifier.size(21.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Text("Find a station", color = SoftWhite.copy(alpha = .78f), fontSize = 15.sp)
                         }
                     }
                 }
@@ -225,7 +235,7 @@ fun MapNavigation(state: MapViewState, onAction: (MapAction) -> Unit) {
                         .fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                         .navigationBarsPadding()
-                        .padding(start = 16.dp, end = 16.dp, top = topInset + 76.dp, bottom = 96.dp),
+                        .padding(start = 24.dp, end = 24.dp, top = topInset + 12.dp, bottom = 96.dp),
                 ) {
                     Column(
                         modifier = Modifier
