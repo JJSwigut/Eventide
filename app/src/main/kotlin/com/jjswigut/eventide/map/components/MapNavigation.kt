@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,16 +17,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
@@ -57,6 +63,9 @@ import com.jjswigut.eventide.data.models.Station
 import com.jjswigut.eventide.map.MapAction
 import com.jjswigut.eventide.map.MapViewState
 import com.jjswigut.eventide.map.searchStations
+import com.jjswigut.eventide.ui.components.Action
+import com.jjswigut.eventide.ui.components.MenuButton
+import com.jjswigut.eventide.ui.components.MenuItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -64,11 +73,21 @@ private val DeepTeal = Color(0xFF062D33)
 private val Mint = Color(0xFF70E6CE)
 private val SoftWhite = Color(0xFFF7FFFD)
 
+private object ToggleMapMenu : Action
+private object OpenLayers : Action
+
+private val mapMenuItems = listOf(
+    MenuItem("Settings", R.drawable.settings_icon, MapAction.OpenSettings),
+    MenuItem("Favorites", R.drawable.star_filled, MapAction.OpenFavorites),
+    MenuItem("Layers", R.drawable.layers_icon, OpenLayers),
+)
+
 @Composable
 fun MapNavigation(state: MapViewState, onAction: (MapAction) -> Unit) {
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var layersExpanded by remember { mutableStateOf(false) }
+    var menuExpanded by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -78,14 +97,16 @@ fun MapNavigation(state: MapViewState, onAction: (MapAction) -> Unit) {
         if (searching) focusRequester.requestFocus()
     }
 
-    BackHandler(searching || layersExpanded) {
+    BackHandler(searching || layersExpanded || menuExpanded) {
         if (searching) {
             searching = false
             query = ""
             keyboard?.hide()
             focusManager.clearFocus()
-        } else {
+        } else if (layersExpanded) {
             layersExpanded = false
+        } else {
+            menuExpanded = false
         }
     }
 
@@ -137,6 +158,7 @@ fun MapNavigation(state: MapViewState, onAction: (MapAction) -> Unit) {
                             .clickable {
                                 searching = true
                                 layersExpanded = false
+                                menuExpanded = false
                             }
                             .padding(start = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -146,9 +168,13 @@ fun MapNavigation(state: MapViewState, onAction: (MapAction) -> Unit) {
                         Text("Find a station", color = SoftWhite.copy(alpha = .78f), fontSize = 15.sp)
                     }
                     ActionIcon(R.drawable.star_outline, "Favorites", Modifier.size(48.dp)) {
+                        layersExpanded = false
+                        menuExpanded = false
                         onAction(MapAction.OpenFavorites)
                     }
                     ActionIcon(R.drawable.settings_icon, "Settings", Modifier.size(48.dp)) {
+                        layersExpanded = false
+                        menuExpanded = false
                         onAction(MapAction.OpenSettings)
                     }
                 }
@@ -192,43 +218,63 @@ fun MapNavigation(state: MapViewState, onAction: (MapAction) -> Unit) {
         }
 
         if (!searching) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .navigationBarsPadding()
-                    .padding(end = 16.dp, bottom = 16.dp),
-                horizontalAlignment = Alignment.End,
-            ) {
-                if (layersExpanded) {
+            if (layersExpanded) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                        .navigationBarsPadding()
+                        .padding(start = 16.dp, end = 16.dp, top = topInset + 76.dp, bottom = 96.dp),
+                ) {
                     Column(
                         modifier = Modifier
-                            .padding(bottom = 10.dp)
+                            .fillMaxWidth()
                             .background(DeepTeal, RoundedCornerShape(14.dp))
+                            .verticalScroll(rememberScrollState())
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                     ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Layers", color = SoftWhite, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                            ActionIcon(R.drawable.close_icon, "Close layers", Modifier.size(48.dp)) { layersExpanded = false }
+                        }
                         LayerToggle("Radar", state.isRadarOverlayEnabled) { onAction(MapAction.ToggleRadarOverlay) }
                         LayerToggle("Sky cover forecast", state.isWeatherOverlayEnabled) { onAction(MapAction.ToggleWeatherOverlay) }
                         LayerToggle("Satellite clouds", state.isSatelliteOverlayEnabled) { onAction(MapAction.ToggleSatelliteOverlay) }
                     }
                 }
-                Row(
-                    modifier = Modifier
-                        .height(52.dp)
-                        .background(DeepTeal, RoundedCornerShape(16.dp))
-                        .clickable { layersExpanded = !layersExpanded }
-                        .padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(painterResource(R.drawable.layers_icon), "Map layers", tint = Mint, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Layers", color = SoftWhite, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    val activeCount = listOf(state.isRadarOverlayEnabled, state.isWeatherOverlayEnabled, state.isSatelliteOverlayEnabled).count { it }
-                    if (activeCount > 0) {
-                        Spacer(Modifier.width(8.dp))
-                        Text(activeCount.toString(), color = DeepTeal, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.background(Mint, RoundedCornerShape(10.dp)).padding(horizontal = 7.dp, vertical = 2.dp))
-                    }
-                }
             }
+            MenuButton(
+                expanded = menuExpanded,
+                modifier = Modifier.align(Alignment.BottomEnd)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                    .navigationBarsPadding(),
+                centerButton = MenuItem("Map menu", R.drawable.menu_icon, ToggleMapMenu),
+                menuButtons = mapMenuItems,
+                selectedActions = if (layersExpanded || state.isRadarOverlayEnabled || state.isWeatherOverlayEnabled || state.isSatelliteOverlayEnabled) {
+                    setOf(OpenLayers)
+                } else {
+                    emptySet()
+                },
+                actionHandler = { action ->
+                    when (action) {
+                        ToggleMapMenu -> {
+                            layersExpanded = false
+                            menuExpanded = !menuExpanded
+                        }
+                        OpenLayers -> {
+                            menuExpanded = false
+                            layersExpanded = true
+                        }
+                        is MapAction -> {
+                            menuExpanded = false
+                            layersExpanded = false
+                            onAction(action)
+                        }
+                        else -> Unit
+                    }
+                },
+            )
         }
     }
 }
@@ -259,7 +305,7 @@ private fun StationResult(station: Station, onClick: () -> Unit) {
 @Composable
 private fun LayerToggle(label: String, checked: Boolean, onCheckedChange: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().height(48.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, color = SoftWhite, fontSize = 14.sp, modifier = Modifier.weight(1f))

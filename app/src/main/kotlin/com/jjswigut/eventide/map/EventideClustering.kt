@@ -1,389 +1,118 @@
 package com.jjswigut.eventide.map
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.view.View
-import android.view.ViewGroup
+import android.util.LruCache
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.UiComposable
-import androidx.compose.ui.platform.AbstractComposeView
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.graphics.applyCanvas
-import androidx.core.view.doOnAttach
-import androidx.core.view.doOnDetach
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.model.BitmapDescriptor
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
+import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.MarkerOptions
 import com.google.maps.android.clustering.Cluster
-import com.google.maps.android.clustering.ClusterItem
 import com.google.maps.android.clustering.ClusterManager
-import com.google.maps.android.clustering.view.ClusterRenderer
+import com.google.maps.android.clustering.algo.NonHierarchicalViewBasedAlgorithm
 import com.google.maps.android.clustering.view.DefaultClusterRenderer
-import com.google.maps.android.compose.ComposeUiViewRenderer
 import com.google.maps.android.compose.GoogleMapComposable
 import com.google.maps.android.compose.MapEffect
 import com.google.maps.android.compose.MapsComposeExperimentalApi
 import com.google.maps.android.compose.clustering.Clustering
-import com.google.maps.android.compose.rememberComposeUiViewRenderer
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.android.awaitFrame
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.launch
-import java.lang.ref.WeakReference
-
-/**
- * Groups many items on a map based on zoom level.
- *
- * @param items all items to show
- * @param onClusterClick a lambda invoked when the user clicks a cluster of items
- * @param onClusterItemClick a lambda invoked when the user clicks a non-clustered item
- * @param onClusterItemInfoWindowClick a lambda invoked when the user clicks the info window of a
- * non-clustered item
- * @param onClusterItemInfoWindowLongClick a lambda invoked when the user long-clicks the info
- * window of a non-clustered item
- * @param clusterContent an optional Composable that is rendered for each [Cluster].
- * @param clusterItemContent an optional Composable that is rendered for each non-clustered item.
- */
-@Composable
-@GoogleMapComposable
-@MapsComposeExperimentalApi
-fun <T : ClusterItem> EventideClustering(
-    items: Collection<T>,
-    onClusterClick: (Cluster<T>) -> Boolean = { false },
-    onClusterItemClick: (T) -> Boolean = { false },
-    onClusterItemInfoWindowClick: (T) -> Unit = { },
-    onClusterItemInfoWindowLongClick: (T) -> Unit = { },
-    clusterContent: @[UiComposable Composable] ((Cluster<T>) -> Unit)? = null,
-    clusterItemContent: @[UiComposable Composable] ((T) -> Unit)? = null,
-) {
-    val clusterManager = rememberClusterManager(clusterContent, clusterItemContent)
-
-    SideEffect {
-        clusterManager ?: return@SideEffect
-        clusterManager.setOnClusterClickListener(onClusterClick)
-        clusterManager.setOnClusterItemClickListener(onClusterItemClick)
-        clusterManager.setOnClusterItemInfoWindowClickListener(onClusterItemInfoWindowClick)
-        clusterManager.setOnClusterItemInfoWindowLongClickListener(onClusterItemInfoWindowLongClick)
-    }
-
-    if (clusterManager != null) {
-        Clustering(
-            items = items,
-            clusterManager = clusterManager,
-        )
-    }
-}
+import com.google.maps.android.projection.SphericalMercatorProjection
+import com.jjswigut.eventide.map.models.StationClusterItem
+import com.jjswigut.eventide.ui.components.MapPins
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.hypot
+import kotlin.math.pow
 
 @OptIn(MapsComposeExperimentalApi::class)
 @Composable
-private fun <T : ClusterItem> rememberClusterManager(
-    clusterContent: @Composable ((Cluster<T>) -> Unit)?,
-    clusterItemContent: @Composable ((T) -> Unit)?,
-    clusterRenderer: ClusterRenderer<T>? = null,
-): ClusterManager<T>? {
-    val clusterContentState = rememberUpdatedState(clusterContent)
-    val clusterItemContentState = rememberUpdatedState(clusterItemContent)
+@GoogleMapComposable
+internal fun EventideClustering(
+    items: Collection<StationClusterItem>,
+    viewport: IntSize,
+    onClusterClick: (Cluster<StationClusterItem>) -> Boolean,
+    onClusterItemClick: (StationClusterItem) -> Boolean,
+) {
+    if (viewport == IntSize.Zero || items.isEmpty()) return
     val context = LocalContext.current
-    val viewRendererState = rememberUpdatedState(rememberComposeUiViewRenderer())
-    val clusterManagerState: MutableState<ClusterManager<T>?> = remember { mutableStateOf(null) }
-    MapEffect(context) { map ->
-        val clusterManager = ClusterManager<T>(context, map)
-
-        launch {
-            snapshotFlow {
-                clusterContentState.value != null || clusterItemContentState.value != null
-            }
-                .collect { hasCustomContent ->
-                    val renderer = clusterRenderer
-                        ?: if (hasCustomContent) {
-                            ComposeUiClusterRenderer(
-                                context,
-                                scope = this,
-                                map,
-                                clusterManager,
-                                viewRendererState,
-                                clusterContentState,
-                                clusterItemContentState,
-                            )
-                        } else {
-                            DefaultClusterRenderer(context, map, clusterManager)
-                        }
-                    clusterManager.renderer = renderer
-                }
-        }
-
-        clusterManagerState.value = clusterManager
+    val density = LocalDensity.current
+    // Maps Utils works in dp. Cover rotated corners and keep a margin for short pans.
+    val span = ceil(hypot(viewport.width.toDouble(), viewport.height.toDouble()) / density.density).toInt() + 2 * PAN_BUFFER_DP
+    val state = remember(context, density, span) { mutableStateOf<ClusterManager<StationClusterItem>?>(null) }
+    MapEffect(state) { map ->
+        val manager = BufferedClusterManager(context, map)
+        val algorithm = NonHierarchicalViewBasedAlgorithm<StationClusterItem>(span, span)
+        algorithm.onCameraChange(map.cameraPosition)
+        manager.setAlgorithm(algorithm)
+        manager.renderer = StationRenderer(context, map, manager)
+        state.value = manager
     }
-    return clusterManagerState.value
+    val manager = state.value ?: return
+    SideEffect {
+        manager.setOnClusterClickListener(onClusterClick)
+        manager.setOnClusterItemClickListener(onClusterItemClick)
+    }
+    Clustering(items = items, clusterManager = manager)
 }
 
-/**
- * Implementation of [ClusterRenderer] that renders marker bitmaps from Compose UI content.
- * [clusterContentState] renders clusters, and [clusterItemContentState] renders non-clustered
- * items.
- */
-internal class ComposeUiClusterRenderer<T : ClusterItem>(
-    private val context: Context,
-    private val scope: CoroutineScope,
+private const val PAN_BUFFER_DP = 128
+
+private class BufferedClusterManager(
+    context: Context,
+    private val googleMap: GoogleMap,
+) : ClusterManager<StationClusterItem>(context, googleMap) {
+    private var lastClusterCamera: CameraPosition? = null
+
+    override fun onCameraIdle() {
+        val current = googleMap.cameraPosition
+        val previous = lastClusterCamera
+        if (previous != null && canReuseClusters(previous, current)) return
+        lastClusterCamera = current
+        super.onCameraIdle()
+    }
+}
+
+// Measure cumulative movement from the last clustered center, not from the last gesture.
+// Keep half of the extra coverage for labels and cluster neighbors near the screen edge.
+internal fun canReuseClusters(previous: CameraPosition, current: CameraPosition): Boolean {
+    if (previous.zoom != current.zoom || previous.tilt != 0f || current.tilt != 0f) return false
+    val projection = SphericalMercatorProjection(256.0 * 2.0.pow(current.zoom.toDouble()))
+    val from = projection.toPoint(previous.target)
+    val to = projection.toPoint(current.target)
+    return maxOf(abs(from.x - to.x), abs(from.y - to.y)) < PAN_BUFFER_DP / 2
+}
+
+private class StationRenderer(
+    context: Context,
     map: GoogleMap,
-    clusterManager: ClusterManager<T>,
-    private val viewRendererState: State<ComposeUiViewRenderer>,
-    private val clusterContentState: State<@Composable ((Cluster<T>) -> Unit)?>,
-    private val clusterItemContentState: State<@Composable ((T) -> Unit)?>,
-) : DefaultClusterRenderer<T>(
-    context,
-    map,
-    clusterManager,
-) {
+    manager: ClusterManager<StationClusterItem>,
+) : DefaultClusterRenderer<StationClusterItem>(context, map, manager) {
+    private val pins = MapPins(context)
+    private val counts = LruCache<Int, BitmapDescriptor>(48)
+    private val labels = LruCache<String, BitmapDescriptor>(64)
 
-    private val fakeCanvas = Canvas()
-    private val keysToViews = mutableMapOf<ViewKey<T>, ViewInfo>()
-
-    // Cache for rendered bitmaps to avoid recreating identical bitmaps
-    private val bitmapCache = mutableMapOf<String, WeakReference<BitmapDescriptor>>()
-    private val MAX_CACHE_SIZE = 50
-
-    override fun onClustersChanged(clusters: Set<Cluster<T>>) {
-        super.onClustersChanged(clusters)
-        val keys = clusters.flatMap { it.computeViewKeys() }
-
-        with(keysToViews.iterator()) {
-            forEach { (key, viewInfo) ->
-                if (key !in keys) {
-                    remove()
-                    viewInfo.onRemove()
-                }
-            }
-        }
-        keys.forEach { key ->
-            if (key !in keysToViews.keys) {
-                createAndAddView(key)
-            }
-        }
-
-        // Clean up bitmap cache if it gets too large
-        if (bitmapCache.size > MAX_CACHE_SIZE) {
-            // Remove entries with cleared weak references
-            bitmapCache.entries.removeIf { it.value.get() == null }
-        }
+    init {
+        // Avoid driving one animation per marker while the map camera is already animating.
+        setAnimation(false)
     }
 
-    override fun shouldRenderAsCluster(cluster: Cluster<T>): Boolean {
-        return cluster.size >= 2
+    override fun shouldRenderAsCluster(cluster: Cluster<StationClusterItem>) = cluster.size >= 2
+
+    override fun getDescriptorForCluster(cluster: Cluster<StationClusterItem>): BitmapDescriptor {
+        val count = cluster.size
+        return counts.get(count) ?: BitmapDescriptorFactory.fromBitmap(pins.cluster(count)).also { counts.put(count, it) }
     }
 
-    /**
-     * A [Cluster] is represented by one or more elements on screen. Even if a cluster contains
-     * multiple items, it still might only need a single element, depending on
-     * [shouldRenderAsCluster].
-     * @return a set of [ViewKey]s for each element.
-     */
-    private fun Cluster<T>.computeViewKeys(): Set<ViewKey<T>> {
-        return if (shouldRenderAsCluster(this)) {
-            setOf(ViewKey.Cluster(this))
-        } else {
-            items.mapTo(mutableSetOf()) { ViewKey.Item(it) }
-        }
-    }
-
-    private fun createAndAddView(key: ViewKey<T>): ViewInfo {
-        val view = InvalidatingComposeView(
-            context,
-            content = when (key) {
-                is ViewKey.Cluster -> {
-                    { clusterContentState.value?.invoke(key.cluster) }
-                }
-
-                is ViewKey.Item -> {
-                    { clusterItemContentState.value?.invoke(key.item) }
-                }
-            },
-        )
-        val renderHandle = viewRendererState.value.startRenderingView(view)
-        val rerenderJob = scope.launch {
-            collectInvalidationsAndRerender(key, view)
-        }
-
-        val viewInfo = ViewInfo(
-            view,
-            onRemove = {
-                rerenderJob.cancel()
-                renderHandle.dispose()
-            },
-        )
-        keysToViews[key] = viewInfo
-        return viewInfo
-    }
-
-    /** Re-render the corresponding marker whenever [view] invalidates */
-    private suspend fun collectInvalidationsAndRerender(
-        key: ViewKey<T>,
-        view: InvalidatingComposeView,
-    ) {
-        callbackFlow {
-            // When invalidated, emit on the next frame
-            var invalidated = false
-            view.onInvalidate = {
-                if (!invalidated) {
-                    launch {
-                        awaitFrame()
-                        trySend(Unit)
-                        invalidated = false
-                    }
-                    invalidated = true
-                }
-            }
-            view.doOnAttach {
-                view.doOnDetach { close() }
-            }
-            awaitClose()
-        }
-            .collectLatest {
-                val cacheKey = when (key) {
-                    is ViewKey.Cluster -> "cluster_${key.cluster.size}"
-                    is ViewKey.Item -> "item_${key.item.position.latitude}_${key.item.position.longitude}"
-                }
-
-                val marker = when (key) {
-                    is ViewKey.Cluster -> getMarker(key.cluster)
-                    is ViewKey.Item -> getMarker(key.item)
-                }
-
-                marker?.setIcon(renderViewToBitmapDescriptor(view, cacheKey))
-            }
-    }
-
-    override fun getDescriptorForCluster(cluster: Cluster<T>): BitmapDescriptor {
-        return if (clusterContentState.value != null) {
-            val cacheKey = "cluster_${cluster.size}"
-
-            // Check cache first
-            bitmapCache[cacheKey]?.get()?.let { return it }
-
-            val viewInfo = keysToViews.entries
-                .firstOrNull { (key, _) -> (key as? ViewKey.Cluster)?.cluster == cluster }
-                ?.value
-                ?: createAndAddView(cluster.computeViewKeys().first())
-
-            val descriptor = renderViewToBitmapDescriptor(viewInfo.view, cacheKey)
-            bitmapCache[cacheKey] = WeakReference(descriptor)
-            descriptor
-        } else {
-            super.getDescriptorForCluster(cluster)
-        }
-    }
-
-    override fun onBeforeClusterItemRendered(item: T, markerOptions: MarkerOptions) {
+    override fun onBeforeClusterItemRendered(item: StationClusterItem, markerOptions: MarkerOptions) {
         super.onBeforeClusterItemRendered(item, markerOptions)
-
-        if (clusterItemContentState.value != null) {
-            val cacheKey = "item_${item.title}_${item.position.latitude}_${item.position.longitude}"
-
-            // Check cache first
-            bitmapCache[cacheKey]?.get()?.let {
-                markerOptions.icon(it)
-                return
-            }
-
-            val viewInfo = keysToViews.entries
-                .firstOrNull { (key, _) -> (key as? ViewKey.Item)?.item == item }
-                ?.value
-                ?: createAndAddView(ViewKey.Item(item))
-
-            val descriptor = renderViewToBitmapDescriptor(viewInfo.view, cacheKey)
-            bitmapCache[cacheKey] = WeakReference(descriptor)
-            markerOptions.icon(descriptor)
-        }
-    }
-
-    private fun renderViewToBitmapDescriptor(
-        view: AbstractComposeView,
-        cacheKey: String? = null,
-    ): BitmapDescriptor {
-        // Check if we already have this cached
-        cacheKey?.let { key ->
-            bitmapCache[key]?.get()?.let { return it }
-        }
-
-    /* AndroidComposeView triggers LayoutNode's layout phase in the View draw phase,
-       so trigger a draw to an empty canvas to force that */
-        view.draw(fakeCanvas)
-        val viewParent = (view.parent as ViewGroup)
-
-        val measuredWidth = view.measuredWidth
-        val measuredHeight = view.measuredHeight
-
-        // Only remeasure if dimensions changed
-        if (measuredWidth == 0 || measuredHeight == 0) {
-            view.measure(
-                View.MeasureSpec.makeMeasureSpec(viewParent.width, View.MeasureSpec.AT_MOST),
-                View.MeasureSpec.makeMeasureSpec(viewParent.height, View.MeasureSpec.AT_MOST),
-            )
-            view.layout(0, 0, view.measuredWidth, view.measuredHeight)
-        }
-
-        val bitmap = Bitmap.createBitmap(
-            view.measuredWidth.takeIf { it > 0 } ?: 1,
-            view.measuredHeight.takeIf { it > 0 } ?: 1,
-            Bitmap.Config.ARGB_8888,
-        )
-        bitmap.applyCanvas {
-            view.draw(this)
-        }
-
-        val descriptor = BitmapDescriptorFactory.fromBitmap(bitmap)
-
-        // Cache the result
-        cacheKey?.let { key ->
-            bitmapCache[key] = WeakReference(descriptor)
-        }
-
-        return descriptor
-    }
-
-    private sealed class ViewKey<T : ClusterItem> {
-        data class Cluster<T : ClusterItem>(
-            val cluster: com.google.maps.android.clustering.Cluster<T>,
-        ) : ViewKey<T>()
-
-        data class Item<T : ClusterItem>(
-            val item: T,
-        ) : ViewKey<T>()
-    }
-
-    private class ViewInfo(
-        val view: AbstractComposeView,
-        val onRemove: () -> Unit,
-    )
-
-    /**
-     * An [AbstractComposeView] that calls [onInvalidate] whenever the Compose render layer is
-     * invalidated. Works by reporting invalidations from its inner AndroidComposeView.
-     */
-    private class InvalidatingComposeView(
-        context: Context,
-        private val content: @Composable () -> Unit,
-    ) : AbstractComposeView(context) {
-
-        var onInvalidate: (() -> Unit)? = null
-
-        @Composable
-        override fun Content() = content()
-
-        override fun onDescendantInvalidated(child: View, target: View) {
-            super.onDescendantInvalidated(child, target)
-            onInvalidate?.invoke()
-        }
+        val name = item.station.name
+        val descriptor = labels.get(name) ?: BitmapDescriptorFactory.fromBitmap(pins.station(name)).also { labels.put(name, it) }
+        markerOptions.icon(descriptor)
     }
 }
