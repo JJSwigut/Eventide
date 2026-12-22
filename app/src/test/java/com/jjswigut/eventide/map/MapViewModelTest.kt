@@ -248,6 +248,24 @@ class MapViewModelTest {
     }
 
     @Test
+    fun `map load retains the complete station index without a bounds query`() = runTest(testDispatcher) {
+        val stations = listOf(
+            Station("east", com.google.android.gms.maps.model.LatLng(41.0, -72.0), "East", "RI"),
+            Station("west", com.google.android.gms.maps.model.LatLng(47.0, -122.0), "West", "WA"),
+        )
+        val repository = FakeNoaaRepository(allStations = stations)
+        val viewModel = viewModel(repository)
+        viewModel.handleAction(MapAction.Initialize(hasLocationPermission = false))
+        advanceUntilIdle()
+        val index = viewModel.viewState.value.stations
+        assertEquals(stations, index.map { it.station })
+        viewModel.handleAction(MapAction.MapLoaded)
+        advanceUntilIdle()
+        org.junit.Assert.assertSame(index, viewModel.viewState.value.stations)
+        assertEquals(0, repository.boundsQueries)
+    }
+
+    @Test
     fun `initialization publishes full station directory and open station resolves by id`() = runTest(testDispatcher) {
         val station = Station("outside", com.google.android.gms.maps.model.LatLng(41.0, -72.0), "Outside", "RI")
         val repository = FakeNoaaRepository(allStations = listOf(station))
@@ -342,8 +360,12 @@ private class FakeNoaaRepository(
     override suspend fun getAllStations(): Either<List<Station>, GenericError> =
         stationResult ?: Either.success(allStations)
 
-    override suspend fun getStationsWithinBounds(bounds: LatLngBounds): Either<List<Station>, GenericError> =
-        Either.success(emptyList())
+    var boundsQueries = 0
+
+    override suspend fun getStationsWithinBounds(bounds: LatLngBounds): Either<List<Station>, GenericError> {
+        boundsQueries++
+        return Either.success(emptyList())
+    }
 
     override suspend fun getTidesForStation(stationID: String): Either<List<TideDay>, GenericError> =
         tides.getOrPut(stationID) { CompletableDeferred() }.await()

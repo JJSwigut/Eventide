@@ -9,15 +9,18 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.maps.CameraUpdate
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.LatLngBounds
 import com.google.maps.android.clustering.Cluster
-import com.google.maps.android.compose.CameraPositionState
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapUiSettings
@@ -26,7 +29,6 @@ import com.google.maps.android.compose.TileOverlay
 import com.jjswigut.eventide.map.MapAction.ClearHomeStation
 import com.jjswigut.eventide.map.MapAction.CloseFavorites
 import com.jjswigut.eventide.map.MapAction.CloseSettings
-import com.jjswigut.eventide.map.MapAction.HandleMapMotion
 import com.jjswigut.eventide.map.MapAction.Initialize
 import com.jjswigut.eventide.map.MapAction.MapLoaded
 import com.jjswigut.eventide.map.MapAction.NavigateToNearestStation
@@ -43,10 +45,8 @@ import com.jjswigut.eventide.map.components.FavoritesPanel
 import com.jjswigut.eventide.map.components.MapNavigation
 import com.jjswigut.eventide.map.components.SettingsPanel
 import com.jjswigut.eventide.map.components.StationInfoRow
-import com.jjswigut.eventide.ui.components.ClusterPin
 import com.jjswigut.eventide.ui.components.EmptyStateOverlay
 import com.jjswigut.eventide.ui.components.SplashScreen
-import com.jjswigut.eventide.ui.components.StationPin
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 
@@ -99,13 +99,15 @@ fun MapScreen(
         viewModel.handleAction(Initialize(hasLocationPermission))
     }
 
-    LaunchedEffect(viewModel.cameraState.isMoving) {
-        viewModel.handleAction(
-            HandleMapMotion(
-                isMoving = viewModel.cameraState.isMoving,
-                bounds = viewModel.cameraState.latLngBounds,
-            ),
-        )
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
+    var emptyViewport by remember { mutableStateOf(false) }
+    LaunchedEffect(viewModel.cameraState, viewState.isMapLoaded, viewState.stations, viewport) {
+        val camera = viewModel.cameraState
+        snapshotFlow {
+            if (viewState.isMapLoaded && !camera.isMoving) camera.projection?.visibleRegion?.latLngBounds else null
+        }.collect { bounds ->
+            emptyViewport = bounds != null && viewState.stations.none { bounds.contains(it.position) }
+        }
     }
 
     // Memoize cluster and item click handlers to avoid recreating them on every recomposition
@@ -114,7 +116,7 @@ fun MapScreen(
             scope.launch {
                 viewModel.cameraState.animate(cluster.clusterZoomCameraUpdate())
             }
-            false
+            true
         }
     }
 
@@ -129,7 +131,7 @@ fun MapScreen(
 
     Box {
         GoogleMap(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().onSizeChanged { viewport = it },
             cameraPositionState = viewModel.cameraState,
             properties = mapProperties,
             uiSettings = mapUiSettings,
@@ -165,21 +167,14 @@ fun MapScreen(
                 items = viewState.stations,
                 onClusterClick = onClusterClick,
                 onClusterItemClick = onClusterItemClick,
-                onClusterItemInfoWindowClick = {},
-                onClusterItemInfoWindowLongClick = {},
-                clusterContent = { cluster ->
-                    ClusterPin(cluster.size.toString())
-                },
-                clusterItemContent = { item ->
-                    StationPin(name = item.station.name)
-                },
+                viewport = viewport,
             )
         }
 
         SplashScreen(visible = !viewState.isMapLoaded)
 
         EmptyStateOverlay(
-            visible = viewState.showEmptyState && viewState.stationDirectory.isNotEmpty() &&
+            visible = emptyViewport && viewState.stationDirectory.isNotEmpty() &&
                 viewState.listOfTideDays == null && !viewState.showFavorites && !viewState.showSettings,
             onNavigateToNearest = {
                 viewModel.handleAction(NavigateToNearestStation)
@@ -296,6 +291,3 @@ fun Cluster<*>.clusterZoomCameraUpdate(): CameraUpdate {
     val bounds = latLngBoundsBuilder.build()
     return CameraUpdateFactory.newLatLngBounds(bounds, CLUSTER_ZOOM_PADDING)
 }
-
-val CameraPositionState.latLngBounds: LatLngBounds?
-    get() = this.projection?.visibleRegion?.latLngBounds
