@@ -8,7 +8,6 @@ import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
-import com.google.android.gms.maps.model.LatLngBounds
 import com.google.maps.android.compose.CameraPositionState
 import com.jjswigut.eventide.R
 import com.jjswigut.eventide.alerts.TideAlertScheduler
@@ -28,7 +27,6 @@ import com.jjswigut.eventide.map.MapAction.CloseSettings
 import com.jjswigut.eventide.map.MapAction.CloseTides
 import com.jjswigut.eventide.map.MapAction.GetTidesForStation
 import com.jjswigut.eventide.map.MapAction.GetUserLocation
-import com.jjswigut.eventide.map.MapAction.HandleMapMotion
 import com.jjswigut.eventide.map.MapAction.Initialize
 import com.jjswigut.eventide.map.MapAction.MapLoaded
 import com.jjswigut.eventide.map.MapAction.MenuClicked
@@ -127,20 +125,12 @@ class MapViewModel(
     private val analytics: EventideAnalytics,
 ) : ViewModel() {
 
-    private var getStationsJob: Job? = null
     private var favoritesJob: Job? = null
     private var tideAlertsJob: Job? = null
     private var settingsJob: Job? = null
-    private var allStations: List<StationClusterItem> = emptyList()
-    private var isInitialLoad = true
-    private var lastBounds: LatLngBounds? = null
-    private var mapMotionDebounceJob: Job? = null
     private var stationDetailJob: Job? = null
     private var stationDetailRequestId = 0L
     private var activeStationDetailId: String? = null
-
-    // Debounce delay for map motion to reduce excessive station fetches
-    private val MAP_MOTION_DEBOUNCE_MS = 200L
 
     val cameraState = CameraPositionState(
         CameraPosition(
@@ -168,9 +158,6 @@ class MapViewModel(
                 }
                 is GetTidesForStation -> {
                     getTidesForStation(action.stationId, userInitiated = true)
-                }
-                is HandleMapMotion -> {
-                    handleMapMotion(action.isMoving, action.bounds)
                 }
                 is CloseTides -> {
                     closeStationDetails()
@@ -330,19 +317,6 @@ class MapViewModel(
         updateViewState {
             copy(isMapLoaded = true)
         }
-
-        // Check for empty state on initial load
-        if (isInitialLoad) {
-            isInitialLoad = false
-            viewModelScope.launch(dispatcher.main) {
-                cameraState.projection?.visibleRegion?.latLngBounds?.let { bounds ->
-                    // Switch back to IO for the network/db call
-                    viewModelScope.launch(dispatcher.io) {
-                        getStations(bounds)
-                    }
-                }
-            }
-        }
     }
 
     private suspend fun navigateToNearestStation() {
@@ -352,9 +326,6 @@ class MapViewModel(
         }
 
         nearest?.let { station ->
-            updateViewState {
-                copy(showEmptyState = false)
-            }
             animateCameraPosition(target = station.latLng, zoom = 13f)
             getTidesForStation(station.id, userInitiated = true)
         }
@@ -398,7 +369,6 @@ class MapViewModel(
                 isSelectedStationFavorite = favorites.any { it.id == stationId },
                 marineConditions = null,
                 isMarineConditionsLoading = true,
-                showEmptyState = false,
                 showFavorites = false,
                 showSettings = false,
             )
@@ -567,7 +537,6 @@ class MapViewModel(
                 isMarineConditionsLoading = false,
                 selectedStation = null,
                 isSelectedStationFavorite = false,
-                showEmptyState = stations.isEmpty() && isMapLoaded,
             )
         }
     }
@@ -589,92 +558,6 @@ class MapViewModel(
 
     private fun isActiveStationDetail(requestId: Long, stationId: String): Boolean {
         return stationDetailRequestId == requestId && activeStationDetailId == stationId
-    }
-
-    private suspend fun handleMapMotion(isMoving: Boolean, bounds: LatLngBounds?) {
-        if (isMoving) {
-            // Cancel any pending debounced fetch
-            mapMotionDebounceJob?.cancel()
-            getStationsJob?.cancel()
-            // Hide empty state while moving
-            updateViewState {
-                copy(showEmptyState = false)
-            }
-        } else {
-            bounds?.let {
-                // Only fetch if bounds changed significantly (more than 10% area change)
-                if (shouldFetchStations(it)) {
-                    // Debounce the fetch to avoid rapid successive calls
-                    mapMotionDebounceJob?.cancel()
-                    mapMotionDebounceJob = viewModelScope.launch(dispatcher.io) {
-                        delay(MAP_MOTION_DEBOUNCE_MS)
-                        lastBounds = it
-                        getStations(it)
-                    }
-                }
-            }
-        }
-    }
-
-    private fun shouldFetchStations(newBounds: LatLngBounds): Boolean {
-        val oldBounds = lastBounds ?: return true
-
-        // Calculate approximate area change
-        val oldArea = (oldBounds.northeast.latitude - oldBounds.southwest.latitude) *
-            (oldBounds.northeast.longitude - oldBounds.southwest.longitude)
-        val newArea = (newBounds.northeast.latitude - newBounds.southwest.latitude) *
-            (newBounds.northeast.longitude - newBounds.southwest.longitude)
-
-        // Only fetch if area changed by more than 10% or bounds don't overlap significantly
-        val areaChangeRatio = kotlin.math.abs(newArea - oldArea) / oldArea
-        return areaChangeRatio > 0.1 || !boundsOverlapSignificantly(oldBounds, newBounds)
-    }
-
-    private fun boundsOverlapSignificantly(
-        bounds1: LatLngBounds,
-        bounds2: LatLngBounds,
-    ): Boolean {
-        // Check if bounds overlap by at least 70%
-        val intersectNE = LatLng(
-            minOf(bounds1.northeast.latitude, bounds2.northeast.latitude),
-            minOf(bounds1.northeast.longitude, bounds2.northeast.longitude),
-        )
-        val intersectSW = LatLng(
-            maxOf(bounds1.southwest.latitude, bounds2.southwest.latitude),
-            maxOf(bounds1.southwest.longitude, bounds2.southwest.longitude),
-        )
-
-        // Check if there's a valid intersection
-        if (intersectNE.latitude < intersectSW.latitude ||
-            intersectNE.longitude < intersectSW.longitude
-        ) {
-            return false
-        }
-
-        val intersectArea = (intersectNE.latitude - intersectSW.latitude) *
-            (intersectNE.longitude - intersectSW.longitude)
-        val bounds1Area = (bounds1.northeast.latitude - bounds1.southwest.latitude) *
-            (bounds1.northeast.longitude - bounds1.southwest.longitude)
-
-        return intersectArea / bounds1Area > 0.7
-    }
-
-    private suspend fun getStations(bounds: LatLngBounds) {
-        getStationsJob = viewModelScope.launch(dispatcher.io) {
-            noaaRepository.getStationsWithinBounds(bounds).process(
-                onSuccess = { stations ->
-                    val stationItems = stations.map { StationClusterItem(it) }
-                    updateViewState {
-                        copy(
-                            stations = stationItems.toImmutableList(),
-                            showEmptyState = stationItems.isEmpty() && isMapLoaded,
-                        )
-                    }
-                },
-                onError = {
-                },
-            )
-        }
     }
 
     private suspend fun toggleFavorite() {
@@ -751,15 +634,14 @@ class MapViewModel(
     private suspend fun openStation(stationId: String) {
         val station = viewState.value.stationDirectory.firstOrNull { it.id == stationId } ?: return
         updateViewState {
-            copy(showEmptyState = false, showFavorites = false, showSettings = false)
+            copy(showFavorites = false, showSettings = false)
         }
         if (viewState.value.isMapLoaded) animateCameraPosition(target = station.latLng, zoom = 13f)
         getTidesForStation(station.id, userInitiated = true)
     }
 
     private fun getStationForId(stationId: String): Station? {
-        return viewState.value.stations.firstOrNull { it.station.id == stationId }?.station
-            ?: allStations.firstOrNull { it.station.id == stationId }?.station
+        return viewState.value.stationDirectory.firstOrNull { it.id == stationId }
             ?: viewState.value.favorites.firstOrNull { it.id == stationId }
     }
 
@@ -793,15 +675,14 @@ class MapViewModel(
         // Store all stations for finding nearest
         noaaRepository.getAllStations().process(
             onSuccess = { stations ->
-                allStations = stations.map { StationClusterItem(it) }
+                val markers = stations.map(::StationClusterItem).toImmutableList()
                 updateViewState {
-                    copy(stationDirectory = stations.toImmutableList(), directoryLoading = false)
+                    copy(stations = markers, stationDirectory = stations.toImmutableList(), directoryLoading = false)
                 }
             },
             onError = {
-                allStations = emptyList()
                 updateViewState {
-                    copy(stationDirectory = persistentListOf(), directoryLoading = false)
+                    copy(stations = persistentListOf(), stationDirectory = persistentListOf(), directoryLoading = false)
                 }
             },
         )
@@ -812,7 +693,7 @@ class MapViewModel(
         }
 
         launchSettings.homeStationId?.let { homeStationId ->
-            allStations.firstOrNull { it.station.id == homeStationId }?.let { homeStation ->
+            viewState.value.stations.firstOrNull { it.station.id == homeStationId }?.let { homeStation ->
                 viewModelScope.launch(dispatcher.main) {
                     cameraState.position = CameraPosition(
                         homeStation.position,
@@ -862,7 +743,6 @@ class MapViewModel(
             stationDirectory = persistentListOf(),
             directoryLoading = false,
             isMapLoaded = false,
-            showEmptyState = false,
             listOfTideDays = null,
             stationDetailPresentationId = null,
             marineConditionsViewed = false,
@@ -904,7 +784,6 @@ data class MapViewState(
     val stationDirectory: ImmutableList<Station> = persistentListOf(),
     val directoryLoading: Boolean,
     val isMapLoaded: Boolean,
-    val showEmptyState: Boolean,
     val stations: ImmutableList<StationClusterItem>,
     val listOfTideDays: ImmutableList<TideDay>?,
     val stationDetailPresentationId: Long?,
@@ -933,7 +812,6 @@ data class MenuState(
 sealed interface MapAction : Action {
     data class Initialize(val hasLocationPermission: Boolean) : MapAction
     data object MapLoaded : MapAction
-    data class HandleMapMotion(val isMoving: Boolean, val bounds: LatLngBounds? = null) : MapAction
     data object GetUserLocation : MapAction
     data class GetTidesForStation(val stationId: String) : MapAction
     data object NavigateToNearestStation : MapAction
